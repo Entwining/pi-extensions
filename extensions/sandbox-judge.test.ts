@@ -1,43 +1,21 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { cleanup, configPath, outside, start } from '../tests/fixtures/sandbox-extension';
 import {
-  agentDir,
-  cleanup,
-  configPath,
-  outside,
-  prepare,
-  start,
-} from '../tests/fixtures/sandbox-extension';
+  echo,
+  judgeConfig,
+  judgeLog,
+  judgeSession,
+  justification,
+  logLines,
+  prepareJudge,
+} from '../tests/fixtures/sandbox-judge-session';
 
-const judgeConfig = join(agentDir, 'extensions', 'sandbox-judge.json');
-const judgeLog = join(agentDir, 'extensions', 'sandbox-judge.jsonl');
-const justification = 'Seatbelt denied the Mach service registration Chromium needs.';
-const echo = { command: 'echo ran', unsandboxed: true, justification };
-
-beforeEach(() => {
-  prepare();
-  rmSync(judgeConfig, { force: true });
-  rmSync(judgeLog, { force: true });
-});
+beforeEach(prepareJudge);
 afterAll(cleanup);
 
-// The log is written once the judge answers, after the call returns.
-async function logLines(count: number) {
-  for (let wait = 0; wait < 100; wait++) {
-    const lines = existsSync(judgeLog) ? readFileSync(judgeLog, 'utf8').trim().split('\n') : [];
-    if (lines.length >= count) return lines.map((line) => JSON.parse(line));
-    await Bun.sleep(10);
-  }
-  throw new Error(`${judgeLog} did not reach ${count} lines`);
-}
-
-async function shadowSession() {
-  writeFileSync(judgeConfig, JSON.stringify({ mode: 'shadow' }));
-  const session = start();
-  await session.started;
-  return session;
-}
+const shadowSession = () => judgeSession('shadow');
 
 const judgedDocument = (session: ReturnType<typeof start>, index: number) => {
   const message = session.judge.requests[index]?.context.messages[0];
@@ -190,13 +168,13 @@ test.each(['stop', 'dispose'] as const)(
 test.each([
   { setup: () => {}, notice: undefined, why: 'without a judge config' },
   {
-    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'auto' })),
-    notice: 'must hold exactly {"mode": "shadow"}',
+    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'ask' })),
+    notice: 'must hold exactly {"mode": "shadow"} or {"mode": "auto"}',
     why: 'with another judge mode',
   },
   {
-    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'shadow', enabled: false })),
-    notice: 'must hold exactly {"mode": "shadow"}',
+    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'auto', enabled: false })),
+    notice: 'must hold exactly {"mode": "shadow"} or {"mode": "auto"}',
     why: 'with a judge config that says more',
   },
   {

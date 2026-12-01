@@ -6,11 +6,12 @@ type JudgeOptions = NonNullable<
 >;
 
 // A session model for the sandbox judge: its reply, or the error its call
-// throws, whether it waits until the request is aborted, and the requests it
-// received.
+// throws, what it waits for before replying, whether it waits until the
+// request is aborted instead, and the requests it received.
 export function judgeModel() {
   const judge = {
     reply: '{"reason": "r", "verdict": "allow"}' as string | Error,
+    waits: undefined as Promise<unknown> | undefined,
     holds: false,
     requests: [] as { model: unknown; context: Context; options: JudgeOptions }[],
   };
@@ -25,6 +26,7 @@ export function judgeModel() {
             );
             return { stopReason: 'aborted', content: [] };
           }
+          await judge.waits;
           if (judge.reply instanceof Error) throw judge.reply;
           return { stopReason: 'stop', content: [{ type: 'text', text: judge.reply }] };
         },
