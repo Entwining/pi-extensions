@@ -1,6 +1,6 @@
 # Pi Extensions
 
-Extensions for [Pi](https://pi.dev/) that add inline skill invocation, session IDs in the footer, Agent Guard checks, an OS sandbox for shell commands, and a DeepSeek reasoning workaround. Each extension can be enabled independently.
+Extensions for [Pi](https://pi.dev/) that add inline skill invocation, session IDs in the footer, Agent Guard checks, an OS sandbox for shell commands, a default timeout for shell commands, and a DeepSeek reasoning workaround. Each extension can be enabled independently.
 
 ## Invoke skills inside a prompt
 
@@ -17,6 +17,10 @@ The [Agent Guard adapter](docs/usage.md#agent-guard) checks shell, file, and sea
 ## Sandbox shell commands
 
 The [command sandbox](docs/usage.md#os-sandbox) runs the `bash` tool and `!` commands inside a macOS Seatbelt sandbox built with [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime). It holds `write` and `edit` to the same write policy. A `bash` call runs outside it only after you approve that command or [auto review](docs/usage.md#auto-review) allows it. Pi and its other extensions stay outside it.
+
+## Stop shell commands that never return
+
+The [default timeout](docs/usage.md#bash-timeout) sets a timeout of 30 minutes on a `bash` call when the model set none. A timeout the model sets is kept.
 
 ## Filter replayed DeepSeek reasoning
 

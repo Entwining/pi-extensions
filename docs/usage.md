@@ -62,6 +62,12 @@ Each reviewed request adds one line to `extensions/sandbox-review.jsonl` in Pi's
 
 Each reviewed request costs one more request to the session's model. In an SDK host that runs several sessions on one resource loader, Pi writes extension entries to the session that started last, so auto review's entries can land in another session. Pi records an SDK host's prompt as typed unless the host names another source. The review request does not pass through other extensions' `before_provider_headers` and `before_provider_request` handlers, so a route that depends on them does not apply to it.
 
+## Bash timeout
+
+`bash-timeout.ts` gives a `bash` call that sets no `timeout` one of 1800 seconds. Pi's `bash` tool otherwise waits without limit, and its commands have no terminal. A command that waits for input, such as an editor Git opens, or that never finishes then holds the turn until you end it. A timeout the model sets stays as it is, whether shorter or longer.
+
+Pi applies this timeout as it does one the model sets: the call fails as timed out, and the model decides what to do next. So that the model knows to set `timeout` on a command that needs longer, the extension states the default among the `bash` tool's rules in Pi's system prompt and again in the error of a call that timed out on the default, because a custom system prompt or codemode's `only` mode does not show the model that rule. A codemode script receives that error from its `bash` call, so the model sees it only as far as the script passes it on. `!` and `!!` commands are not affected.
+
 ## DeepSeek reasoning
 
 `strip-reasoning-filler.ts` removes interjections and repeated standalone filler from replayed reasoning for DeepSeek models. It modifies the request copy and preserves the recorded transcript. The reasoning extension does nothing for other models.
