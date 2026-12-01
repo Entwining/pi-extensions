@@ -15,6 +15,7 @@ import type {
   UserBashEventResult,
 } from '@earendil-works/pi-coding-agent';
 import { quote } from '../../lib/sandbox-session';
+import { dialogUser } from './sandbox-dialog-user';
 import { judgeModel } from './sandbox-judge-model';
 
 // Drives the sandbox extension in an isolated agent directory. The OS sandbox
@@ -118,10 +119,7 @@ export function start(
   // A session of this loaded copy, as when an SDK host shares one resource loader.
   const session = (sessionId = `session-${++sessions}`) => {
     const notices: string[] = [];
-    const dialogs: string[] = [];
-    // The user's answer to a confirmation dialog, whether the dialog fails, and
-    // whether the mode has dialogs.
-    const user = { hasUI: true, approves: false, dialogFails: false };
+    const { dialogs, user, confirm } = dialogUser();
     const sessionManager = {
       getSessionId: () => sessionId,
       getSessionFile: () => undefined,
@@ -131,11 +129,7 @@ export function start(
     const ui = {
       notify: (text: string) => notices.push(text),
       setStatus: () => {},
-      confirm: async (title: string, message: string) => {
-        dialogs.push(`${title}\n${message}`);
-        if (user.dialogFails) throw new Error('The dialog failed.');
-        return user.approves;
-      },
+      confirm,
     };
     // As in Pi, a disposed session's context throws.
     let disposed = false;

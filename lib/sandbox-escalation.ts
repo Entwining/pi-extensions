@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-a
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { approveUnsandboxed } from './sandbox-dialog';
 import { DECLINED_COMMAND, USER_MESSAGE, judgeEscalation, type Judgment } from './sandbox-judge';
 import { POLICY_SOURCE } from './sandbox-judge-policy';
 import { Type } from 'typebox';
@@ -10,7 +11,7 @@ export const escalationParameters = {
   unsandboxed: Type.Optional(
     Type.Boolean({
       description:
-        'Run this command outside the OS sandbox, only after the sandbox blocked it. The user must approve the exact command first.',
+        'Run this command outside the OS sandbox, only after the sandbox blocked it. It runs only once the exact command is approved.',
     }),
   ),
   justification: Type.Optional(
@@ -22,73 +23,17 @@ export const escalationParameters = {
 };
 
 export const escalationGuideline =
-  'If the OS sandbox blocks a bash command the task needs (such as Operation not permitted on a path or socket), retry that command with unsandboxed: true and a justification naming the denial; the user approves or declines each such command.';
+  'If the OS sandbox blocks a bash command the task needs (such as Operation not permitted on a path or socket), retry that command with unsandboxed: true and a justification naming the denial; each such command runs only if it is approved.';
 
-// The terminal would act on control and formatting characters other than a
-// newline, or show them like other text, so a command could hide part of
-// itself. When a field holds any, every field shows them as escapes and
-// doubles its backslashes, which keeps different texts apart.
-const hidden = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-const escaped = (text: string) =>
-  text.replace(/(?!\n)[\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
-    if (char === '\\') return '\\\\';
-    // A match is one code point.
-    const code = char.codePointAt(0)!.toString(16);
-    return code.length > 2 ? `\\u{${code}}` : `\\x${code.padStart(2, '0')}`;
-  });
-// Each line of a field is indented, so a field cannot pass for another's label.
-const indented = (text: string) => text.replaceAll(/^/gm, '  ');
+type JudgeMode = 'shadow' | 'auto';
+const JUDGE_MODES: readonly JudgeMode[] = ['shadow', 'auto'];
 
-// `asking` runs when the dialog opens, with the justification it shows.
-// Resolves to the user's answer.
-async function approveUnsandboxed(
-  command: string,
-  justification: string | undefined,
-  ctx: Pick<ExtensionContext, 'cwd' | 'hasUI' | 'ui'>,
-  signal: AbortSignal | undefined,
-  asking?: (justification: string) => void,
-) {
-  if (!justification?.trim()) {
-    throw new Error(
-      'A command outside the sandbox needs a justification to show the user, so it did not run.',
-    );
-  }
-  if (!ctx.hasUI) {
-    throw new Error(
-      'Running a command outside the sandbox needs the user to approve it, and this session has no interactive UI to ask, so it did not run.',
-    );
-  }
-  asking?.(justification);
-  const escapes = [command, ctx.cwd, justification].some((field) => hidden.test(field));
-  const show = (field: string) => indented(escapes ? escaped(field) : field);
-  const approved = await ctx.ui.confirm(
-    'Run this command outside the sandbox?',
-    [
-      `Command:\n${show(command)}`,
-      `Directory:\n${show(ctx.cwd)}`,
-      `Reason:\n${show(justification)}`,
-      ...(escapes
-        ? [
-            '\nControl and formatting characters are shown as \\x or \\u{} escapes, and each backslash as \\\\.',
-          ]
-        : []),
-      '\nIt runs with your full permissions. If it already ran inside the sandbox, that attempt may have left partial changes.',
-    ].join('\n'),
-    { signal },
-  );
-  // In RPC mode Pi passes on the client's answer without checking its type.
-  return approved === true;
-}
-
-// The shadow mode judges each request while the user still answers the
-// dialog, so the log can show how the judge would have answered before any
-// mode acts on it.
-function readJudgeMode(path: string): 'shadow' | undefined {
+function readJudgeMode(path: string): JudgeMode | undefined {
   if (!existsSync(path)) return undefined;
   const config: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!isDeepStrictEqual(config, { mode: 'shadow' }))
-    throw new Error(`${path} must hold exactly {"mode": "shadow"}.`);
-  return 'shadow';
+  const mode = JUDGE_MODES.find((mode) => isDeepStrictEqual(config, { mode }));
+  if (!mode) throw new Error(`${path} must hold exactly {"mode": "shadow"} or {"mode": "auto"}.`);
+  return mode;
 }
 
 type ApprovalContext = Pick<
@@ -98,10 +43,11 @@ type ApprovalContext = Pick<
 type Owner = ExtensionContext['sessionManager'];
 
 // Wraps the dialog for commands outside the sandbox. In a session that
-// `extensions/sandbox-judge.json` in Pi's agent directory puts in shadow mode,
-// the judge answers each request the dialog asks about, and the verdict, the
-// user's answer, and the time the judge took go to `sandbox-judge.jsonl`
-// beside it, where sandboxed commands cannot write. The judge sees only
+// `extensions/sandbox-judge.json` in Pi's agent directory puts in a judge
+// mode, the judge answers each request while the dialog asks about it, and the
+// verdict, the user's answer, and the time the judge took go to
+// `sandbox-judge.jsonl` beside it. In auto mode an allow that comes before the
+// user's answer closes the dialog and the command runs. The judge sees only
 // requests from a session whose sandbox `runs`: one made because the sandbox
 // could not start stays the user's alone.
 export function escalationApproval(
@@ -111,7 +57,7 @@ export function escalationApproval(
 ) {
   const configPath = join(agentDir, 'extensions', 'sandbox-judge.json');
   const logPath = join(agentDir, 'extensions', 'sandbox-judge.jsonl');
-  const shadowed = new WeakSet<Owner>();
+  const modes = new WeakMap<Owner, JudgeMode>();
   // Answered requests whose judgment is still running, by session, each with
   // the write of its log line.
   const pending = new Map<AbortController, { owner: Owner; finish: (verdict: Judgment) => void }>();
@@ -121,15 +67,16 @@ export function escalationApproval(
   // each handler receives the text earlier ones returned, so this package
   // loads sandbox.ts before inline-skill-invocation.ts, which rewrites input.
   pi.on('input', (event, ctx) => {
-    if (event.source === 'interactive' && shadowed.has(ctx.sessionManager))
+    if (event.source === 'interactive' && modes.has(ctx.sessionManager))
       pi.appendEntry(USER_MESSAGE, { text: event.text });
   });
 
   return {
     start(ctx: Pick<ExtensionContext, 'sessionManager' | 'ui'>) {
-      shadowed.delete(ctx.sessionManager);
+      modes.delete(ctx.sessionManager);
       try {
-        if (readJudgeMode(configPath)) shadowed.add(ctx.sessionManager);
+        const mode = readJudgeMode(configPath);
+        if (mode) modes.set(ctx.sessionManager, mode);
       } catch (error) {
         ctx.ui.notify(
           `The sandbox judge is off because ${configPath} could not be read: ${error instanceof Error ? error.message : error}`,
@@ -155,12 +102,13 @@ export function escalationApproval(
           }
         | undefined;
       // A dialog that fails, or that the call's abort closes, is not the user's answer.
-      let answer: 'approved' | 'declined' | 'aborted' | 'failed' = 'failed';
+      let answer: 'approved' | 'declined' | 'aborted' | 'failed' | 'judge' = 'failed';
+      let allowed: Judgment | undefined;
       try {
         const approved = await approveUnsandboxed(command, justification, ctx, signal, (shown) => {
+          const mode = modes.get(ctx.sessionManager);
           // An aborted call's dialog closes before the user can answer.
-          if (signal?.aborted || !runs(ctx.sessionManager) || !shadowed.has(ctx.sessionManager))
-            return;
+          if (signal?.aborted || !runs(ctx.sessionManager) || !mode) return undefined;
           const started = Date.now();
           // Read while the dialog opens: the session may be replaced before it closes.
           const line = {
@@ -179,8 +127,24 @@ export function escalationApproval(
             signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal,
           );
           judged = { line, started, owner: ctx.sessionManager, judgment, stopped };
+          if (mode !== 'auto') return undefined;
+          const closing = new AbortController();
+          // Pi settles a dialog in the task that takes the user's answer, so an
+          // allow counts only if it closed the dialog before any answer.
+          void judgment.then((verdict) => {
+            if (verdict.verdict !== 'allow') return;
+            allowed = verdict;
+            closing.abort();
+          });
+          return closing.signal;
         });
-        answer = approved ? 'approved' : signal?.aborted ? 'aborted' : 'declined';
+        answer = approved
+          ? 'approved'
+          : signal?.aborted
+            ? 'aborted'
+            : allowed
+              ? 'judge'
+              : 'declined';
       } finally {
         if (judged) {
           const { line, started, owner, judgment, stopped } = judged;
@@ -199,7 +163,12 @@ export function escalationApproval(
           void judgment.then(finish);
         }
       }
-      if (answer !== 'approved') {
+      if (answer === 'judge' && allowed) {
+        ctx.ui.notify(
+          `The sandbox judge let this command run outside the sandbox: ${allowed.reason}`,
+          'info',
+        );
+      } else if (answer !== 'approved') {
         throw new Error(
           'The command was not approved to run outside the sandbox, so it did not run.',
         );

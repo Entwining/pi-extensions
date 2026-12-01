@@ -23,8 +23,8 @@ const JUSTIFICATION_CHARS = 8000;
 // A clipped command could hide what its middle does, so a longer one is not
 // judged.
 const COMMAND_CHARS = 32_000;
-// Generous while the judge only shadows the dialog: the log keeps each
-// judgment's time, which shows what a shorter limit would cut.
+// The dialog is open while the judge runs, so the limit bounds the judge's
+// request, not the user's wait.
 const JUDGE_TIMEOUT_MS = 60_000;
 
 // The head and tail of a long text, where a message usually puts its request
