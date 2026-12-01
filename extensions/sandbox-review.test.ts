@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { cleanup, configPath, outside, start } from '../tests/fixtures/sandbox-extension';
@@ -127,6 +127,16 @@ test('a failed review leaves the dialog and the command as they were', async () 
   await session.stop();
 });
 
+test('logs how long the review took, not how long the user took to answer', async () => {
+  const session = await reviewSession();
+  session.reviewer.reply = '{"reason": "r", "verdict": "review"}';
+  session.user.answers = Bun.sleep(300);
+  session.user.approves = true;
+  await session.bash(echo);
+  expect((await logLines(1))[0].ms).toBeLessThan(300);
+  await session.stop();
+});
+
 test('only the user’s answer counts as a decision', async () => {
   const session = await reviewSession();
   // An aborted call's dialog closes before the user can answer, so it is not reviewed.
@@ -162,6 +172,33 @@ test.each(['stop', 'dispose'] as const)(
   },
 );
 
+test.each([
+  { review: 'still running', logged: { verdict: 'review', failure: 'session ended' } },
+  { review: 'answered', logged: { verdict: 'review', reason: 'question for the user' } },
+])(
+  'a session disposed while the dialog is open logs its review at once, $review',
+  async ({ review, logged }) => {
+    const session = await reviewSession();
+    session.reviewer.holds = review === 'still running';
+    session.reviewer.reply = '{"reason": "question for the user", "verdict": "review"}';
+    session.user.answers = new Promise(() => {});
+    const call = new AbortController();
+    const result = session.bash(echo, call.signal);
+    while (session.reviewer.requests.length === 0) await Bun.sleep(1);
+    await Bun.sleep(5);
+    session.dispose();
+    const read = () => readFileSync(reviewLog, 'utf8').trim().split('\n');
+    expect(read().map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ answer: 'aborted', ...logged }),
+    ]);
+    // Pi aborts the session's calls, which closes the dialog.
+    call.abort();
+    expect(await result).toContain('was not approved');
+    await Bun.sleep(20);
+    expect(read()).toHaveLength(1);
+  },
+);
+
 test('asks the user alone when the sandbox does not run', async () => {
   rmSync(configPath);
   const session = start();
@@ -172,6 +209,7 @@ test('asks the user alone when the sandbox does not run', async () => {
   expect(session.dialogs).toHaveLength(1);
   expect(session.reviewer.requests).toEqual([]);
   expect(existsSync(reviewLog)).toBe(false);
+  expect(session.entries.filter((entry) => entry.type === 'custom')).toEqual([]);
   expect(session.notices.join('\n')).toContain('Cannot read');
   await session.stop();
 });

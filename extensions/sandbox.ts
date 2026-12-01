@@ -228,6 +228,7 @@ export default function sandbox(pi: ExtensionAPI) {
     } catch (error) {
       forget();
       if (holds) release();
+      approval.stopRecording(owner);
       failures.set(owner, error instanceof Error ? error.message : String(error));
       ctx.ui.notify(unavailable(owner), 'error');
       ctx.ui.setStatus('sandbox', 'sandbox unavailable: commands blocked');

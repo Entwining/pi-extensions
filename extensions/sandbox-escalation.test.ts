@@ -14,7 +14,7 @@ import {
 beforeEach(prepare);
 afterAll(cleanup);
 
-test('runs a bash call outside the sandbox only after the user approves that command', async () => {
+test('runs a bash call outside the sandbox only after the user approves that command, when the user answers before auto review', async () => {
   const session = start();
   await session.started;
   const wrapped: string[] = [];

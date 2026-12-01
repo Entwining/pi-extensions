@@ -43,9 +43,9 @@ export function escalationApproval(
 ) {
   const logPath = join(agentDir, 'extensions', 'sandbox-review.jsonl');
   const recorded = new WeakSet<Owner>();
-  // Answered requests whose review is still running, by session, each with
-  // the write of its log line.
-  const pending = new Map<AbortController, { owner: Owner; finish: (verdict: Verdict) => void }>();
+  // Reviewed requests whose log line is not written yet, by session, each
+  // with the write for when the session ends first.
+  const pending = new Map<AbortController, { owner: Owner; end: () => void }>();
 
   // Only the user's typed messages carry their authority; an extension's or an
   // RPC client's do not. Skills expand after every input handler has run, but
@@ -63,6 +63,12 @@ export function escalationApproval(
       recorded.add(ctx.sessionManager);
     },
 
+    // Called when the sandbox fails to start, so auto review will not read
+    // the input. Reviews still running keep their dialog's answer.
+    stopRecording(owner: Owner) {
+      recorded.delete(owner);
+    },
+
     async approve(
       command: string,
       justification: string | undefined,
@@ -70,27 +76,24 @@ export function escalationApproval(
       signal: AbortSignal | undefined,
       { toolCallId, prefix }: { toolCallId: string; prefix: string | undefined },
     ) {
-      let reviewing:
-        | {
-            line: object;
-            started: number;
-            owner: Owner;
-            result: Promise<Verdict>;
-            stopped: AbortController;
-          }
-        | undefined;
-      // A dialog that fails, or that the call's abort closes, is not the user's answer.
-      let answer: 'approved' | 'declined' | 'aborted' | 'failed' | 'auto' = 'failed';
+      // A dialog that fails, or that the call's abort closes, is not the user's
+      // answer; neither is one still open when the session ends.
+      let answer: 'approved' | 'declined' | 'aborted' | 'failed' | 'auto' | undefined;
       let allowed: Verdict | undefined;
+      let verdict: Verdict | undefined;
+      let finish: ((verdict: Verdict) => void) | undefined;
       try {
         const approved = await approveUnsandboxed(command, justification, ctx, signal, (shown) => {
           // An aborted call's dialog closes before the user can answer.
-          if (signal?.aborted || !runs(ctx.sessionManager)) return undefined;
+          // Read while the dialog opens: the session may be replaced, and its
+          // context made stale, before the dialog closes.
+          const owner = ctx.sessionManager;
+          if (signal?.aborted || !runs(owner)) return undefined;
           const started = Date.now();
-          // Read while the dialog opens: the session may be replaced before it closes.
+          let reviewed: number | undefined;
           const line = {
             at: new Date(started).toISOString(),
-            session: ctx.sessionManager.getSessionId(),
+            session: owner.getSessionId(),
             toolCallId,
             policy: POLICY_SOURCE,
             model: ctx.model && `${ctx.model.provider}/${ctx.model.id}`,
@@ -98,19 +101,41 @@ export function escalationApproval(
             ...(prefix ? { prefix } : {}),
           };
           const stopped = new AbortController();
-          const result = reviewEscalation(
+          // Writes the line once: when both the verdict and the answer are in,
+          // or when the session ends first.
+          const write = (verdict: Verdict) => {
+            if (!pending.delete(stopped)) return;
+            const ms = (reviewed ?? Date.now()) - started;
+            const logged = { ...line, answer: answer ?? 'aborted', ...verdict, ms };
+            try {
+              appendFileSync(logPath, `${JSON.stringify(logged)}\n`);
+            } catch (error) {
+              console.error(`Writing ${logPath} failed:`, error);
+            }
+          };
+          finish = write;
+          // A verdict already in is logged as it came.
+          const end = () =>
+            write(
+              verdict ?? { verdict: 'review', reason: 'session ended', failure: 'session ended' },
+            );
+          pending.set(stopped, { owner, end });
+          const closing = new AbortController();
+          // Pi settles a dialog in the task that takes the user's answer, so an
+          // allow counts only if it closed the dialog before any answer. A
+          // sandbox that failed to restart meanwhile leaves the dialog to the user.
+          void reviewEscalation(
             { command, justification: shown },
             ctx,
             signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal,
-          );
-          reviewing = { line, started, owner: ctx.sessionManager, result, stopped };
-          const closing = new AbortController();
-          // Pi settles a dialog in the task that takes the user's answer, so an
-          // allow counts only if it closed the dialog before any answer.
-          void result.then((verdict) => {
-            if (verdict.verdict !== 'allow') return;
-            allowed = verdict;
-            closing.abort();
+          ).then((arrived) => {
+            reviewed = Date.now();
+            verdict = arrived;
+            if (answer) write(arrived);
+            else if (arrived.verdict === 'allow' && runs(owner)) {
+              allowed = arrived;
+              closing.abort();
+            }
           });
           return closing.signal;
         });
@@ -122,21 +147,10 @@ export function escalationApproval(
               ? 'auto'
               : 'declined';
       } finally {
-        if (reviewing) {
-          const { line, started, owner, result, stopped } = reviewing;
+        answer ??= 'failed';
+        if (finish) {
           if (answer === 'declined') pi.appendEntry(DECLINED_COMMAND, { text: command });
-          // Writes the line once: with the verdict, or when the session ends first.
-          const finish = (verdict: Verdict) => {
-            if (!pending.delete(stopped)) return;
-            const ms = Date.now() - started;
-            try {
-              appendFileSync(logPath, `${JSON.stringify({ ...line, answer, ...verdict, ms })}\n`);
-            } catch (error) {
-              console.error(`Writing ${logPath} failed:`, error);
-            }
-          };
-          pending.set(stopped, { owner, finish });
-          void result.then(finish);
+          if (verdict) finish(verdict);
         }
       }
       if (answer === 'auto' && allowed) {
@@ -152,11 +166,12 @@ export function escalationApproval(
     },
 
     // Pi can exit as soon as shutdown handlers finish, without waiting for
-    // the provider, so the session's unfinished reviews are logged at once.
+    // the provider or the dialog, so the session's reviews not yet logged are
+    // logged at once.
     stop(owner: Owner) {
       for (const [stopped, reviewing] of pending) {
         if (reviewing.owner !== owner) continue;
-        reviewing.finish({ verdict: 'review', reason: 'session ended', failure: 'session ended' });
+        reviewing.end();
         stopped.abort();
       }
     },

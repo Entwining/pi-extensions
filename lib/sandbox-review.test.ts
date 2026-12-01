@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { reviewEscalation, keptMessages, parseVerdict } from './sandbox-review';
 
 test.each([
@@ -53,6 +53,25 @@ test('does not review a command it would have to clip', async () => {
     reason: 'command too long to review whole',
     failure: 'command too long to review whole',
   });
+});
+
+test('a verdict that comes after the deadline does not count', async () => {
+  const deadline = spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+  try {
+    const ctx = reviewContext(() => ({
+      result: async () => ({
+        stopReason: 'stop',
+        content: [{ type: 'text', text: '{"reason": "r", "verdict": "allow"}' }],
+      }),
+    }));
+    expect(await reviewEscalation({ command: 'ls', justification: 'j' }, ctx, undefined)).toEqual({
+      verdict: 'review',
+      reason: 'timeout',
+      failure: 'timeout',
+    });
+  } finally {
+    deadline.mockRestore();
+  }
 });
 
 test('a reply cut short has not settled on a verdict', async () => {

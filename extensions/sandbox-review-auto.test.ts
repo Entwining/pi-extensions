@@ -1,8 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
-import { cleanup, outside } from '../tests/fixtures/sandbox-extension';
+import { cleanup, configPath, outside } from '../tests/fixtures/sandbox-extension';
 import {
+  echo,
+  reviewLog,
   reviewSession,
   justification,
   logLines,
@@ -64,4 +66,51 @@ test('the user decides what auto review does not allow, and a decline before an 
   );
   expect(session.notices).toEqual([]);
   await session.stop();
+});
+
+test('a sandbox that fails to restart leaves a running review to finish and the user to decide', async () => {
+  const session = await reviewSession();
+  const verdict = Promise.withResolvers();
+  session.reviewer.waits = verdict.promise;
+  const answer = Promise.withResolvers();
+  session.user.answers = answer.promise;
+  session.user.approves = true;
+  let done = false;
+  const result = session.bash(echo).finally(() => (done = true));
+  while (session.reviewer.requests.length === 0) await Bun.sleep(1);
+  rmSync(configPath);
+  await session.restart();
+  expect(session.notices.join('\n')).toContain('Cannot read');
+  expect(existsSync(reviewLog)).toBe(false);
+  verdict.resolve(undefined);
+  await Bun.sleep(10);
+  expect(done).toBe(false);
+  answer.resolve(undefined);
+  expect(await result).toBe('ran\n');
+  expect(await logLines(1)).toEqual([
+    expect.objectContaining({ verdict: 'allow', answer: 'approved' }),
+  ]);
+  await session.stop();
+});
+
+test('an allow that arrives after the session is disposed closes nothing', async () => {
+  const session = await reviewSession();
+  const verdict = Promise.withResolvers();
+  session.reviewer.waits = verdict.promise;
+  session.user.answers = new Promise(() => {});
+  const call = new AbortController();
+  const result = session.bash(echo, call.signal);
+  while (session.reviewer.requests.length === 0) await Bun.sleep(1);
+  // A throw from the disposed session's context would reach the SDK host
+  // that runs the other sessions.
+  const rejections: unknown[] = [];
+  const reject = (reason: unknown) => rejections.push(reason);
+  process.on('unhandledRejection', reject);
+  session.dispose();
+  verdict.resolve(undefined);
+  await Bun.sleep(10);
+  process.off('unhandledRejection', reject);
+  expect(rejections).toEqual([]);
+  call.abort();
+  expect(await result).toContain('was not approved');
 });

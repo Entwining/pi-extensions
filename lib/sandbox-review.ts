@@ -223,7 +223,9 @@ export async function reviewEscalation(
         },
       )
       .result();
-    if (reply.stopReason === 'aborted') return review(deadline.aborted ? 'timeout' : 'aborted');
+    // A provider can still finish normally after the deadline, too late to count.
+    if (deadline.aborted) return review('timeout');
+    if (reply.stopReason === 'aborted') return review('aborted');
     if (reply.stopReason === 'error') return review(`error: ${reply.errorMessage ?? 'unknown'}`);
     // A reply cut short, such as at the output limit, has not settled on a verdict.
     if (reply.stopReason !== 'stop') return review(`stopped: ${reply.stopReason}`);
