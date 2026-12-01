@@ -16,7 +16,7 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import { quote } from '../../lib/sandbox-session';
 import { dialogUser } from './sandbox-dialog-user';
-import { judgeModel } from './sandbox-judge-model';
+import { reviewModel } from './sandbox-review-model';
 
 // Drives the sandbox extension in an isolated agent directory. The OS sandbox
 // itself is exercised against real Seatbelt outside the test suite; here the
@@ -125,7 +125,7 @@ export function start(
       getSessionFile: () => undefined,
       getBranch: () => entries,
     };
-    const { judge, modelRegistry } = judgeModel();
+    const { reviewer, modelRegistry } = reviewModel();
     const ui = {
       notify: (text: string) => notices.push(text),
       setStatus: () => {},
@@ -150,7 +150,7 @@ export function start(
       get hasUI() {
         return live(user.hasUI);
       },
-      model: { provider: 'test', id: 'judge' },
+      model: { provider: 'test', id: 'reviewer' },
       thinkingLevel: 'high',
       modelRegistry,
     } as unknown as ExtensionToolContext;
@@ -162,7 +162,7 @@ export function start(
       user,
       tools,
       entries,
-      judge,
+      reviewer,
       // Input as the handlers see it, before Pi records it as a user message,
       // if it does: an extension may handle it, or a queue may hold it.
       typed: (text: string, source = 'interactive') =>

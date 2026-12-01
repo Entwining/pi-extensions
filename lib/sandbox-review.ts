@@ -1,14 +1,14 @@
 import type { CustomEntry, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { JUDGE_SYSTEM } from './sandbox-judge-policy';
+import { REVIEW_SYSTEM } from './sandbox-review-policy';
 
-// Session entries, so a resumed, forked, or rewound session gives the judge
+// Session entries, so a resumed, forked, or rewound session gives auto review
 // the messages and decisions of its own branch. Pi records the user's message
 // in the transcript only after skills expand, and with no mark of whether a
 // person or an extension sent it.
 export const USER_MESSAGE = 'sandbox-user-message';
 export const DECLINED_COMMAND = 'sandbox-declined-command';
 
-export type Judgment = {
+export type Verdict = {
   verdict: 'allow' | 'review';
   reason: string;
   // Why the model gave no usable verdict, when it did not.
@@ -21,11 +21,11 @@ const DECLINED_KEPT = 20;
 const DECLINED_CHARS = 2000;
 const JUSTIFICATION_CHARS = 8000;
 // A clipped command could hide what its middle does, so a longer one is not
-// judged.
+// reviewed.
 const COMMAND_CHARS = 32_000;
-// The dialog is open while the judge runs, so the limit bounds the judge's
-// request, not the user's wait.
-const JUDGE_TIMEOUT_MS = 60_000;
+// The dialog is open while auto review runs, so the limit bounds its request,
+// not the user's wait.
+const REVIEW_TIMEOUT_MS = 60_000;
 
 // The head and tail of a long text, where a message usually puts its request
 // and its last word.
@@ -78,7 +78,7 @@ const messageText = (content: string | readonly { type: string; text?: string }[
     : content.flatMap((part) => (part.type === 'text' && part.text ? [part.text] : [])).join('');
 
 // The user's typed messages and declined commands on the branch, each where
-// it was typed or declined, so the judge can tell whether a message came
+// it was typed or declined, so auto review can tell whether a message came
 // after a refusal. Pi records a message after the input entry, without a link
 // to it, and later handlers and skills can rewrite its text, so typed input
 // counts once a user message delivers it: the newest with the same text, as
@@ -135,7 +135,7 @@ type Escalation = { command: string; justification: string };
 
 // One JSON document, so text inside a message or the command cannot pose as
 // another field.
-function judgePrompt(branch: readonly SessionEntry[], cwd: string, call: Escalation) {
+function reviewPrompt(branch: readonly SessionEntry[], cwd: string, call: Escalation) {
   return JSON.stringify(
     {
       history: history(branch),
@@ -168,7 +168,7 @@ const VERDICT_FIELD = /"verdict"\s*:\s*"([^"\\]*)"/g;
 
 // Only a reply that ends with a JSON object answering `allow` allows, and one
 // that states different verdicts along the way has not settled on one.
-export function parseVerdict(text: string): Judgment {
+export function parseVerdict(text: string): Verdict {
   const reply = lastValue(text);
   if (typeof reply !== 'object' || reply === null)
     return { verdict: 'review', reason: 'unparsed reply', failure: 'unparsed reply' };
@@ -185,7 +185,7 @@ export function parseVerdict(text: string): Judgment {
   };
 }
 
-type JudgeContext = Pick<
+type ReviewContext = Pick<
   ExtensionContext,
   'cwd' | 'model' | 'modelRegistry' | 'sessionManager' | 'thinkingLevel'
 >;
@@ -193,26 +193,26 @@ type JudgeContext = Pick<
 // Asks the session's model in a context of its own, through the session's
 // provider and its authentication, so the request takes the route the session
 // does. Never rejects: anything but a usable verdict is a review.
-export async function judgeEscalation(
+export async function reviewEscalation(
   call: Escalation,
-  ctx: JudgeContext,
+  ctx: ReviewContext,
   signal: AbortSignal | undefined,
-): Promise<Judgment> {
-  const review = (failure: string): Judgment => ({ verdict: 'review', reason: failure, failure });
-  if (call.command.length > COMMAND_CHARS) return review('command too long to judge whole');
+): Promise<Verdict> {
+  const review = (failure: string): Verdict => ({ verdict: 'review', reason: failure, failure });
+  if (call.command.length > COMMAND_CHARS) return review('command too long to review whole');
   const { model } = ctx;
   if (!model) return review('no model selected');
-  const deadline = AbortSignal.timeout(JUDGE_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(REVIEW_TIMEOUT_MS);
   try {
     const reply = await ctx.modelRegistry
       .streamSimple(
         model,
         {
-          systemPrompt: JUDGE_SYSTEM,
+          systemPrompt: REVIEW_SYSTEM,
           messages: [
             {
               role: 'user',
-              content: judgePrompt(ctx.sessionManager.getBranch(), ctx.cwd, call),
+              content: reviewPrompt(ctx.sessionManager.getBranch(), ctx.cwd, call),
               timestamp: Date.now(),
             },
           ],
