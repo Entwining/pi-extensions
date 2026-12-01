@@ -55,8 +55,8 @@ for (const { source, expected } of cases) {
   assert.deepEqual(result.warnings ?? [], []);
   const loaded = result.extensions.map((entry) => basename(entry.resolvedPath));
   assert.deepEqual([...loaded].sort(), [...expected].sort());
-  // Input handlers receive the text earlier ones returned, and the sandbox
-  // judge must read what the user typed.
+  // Input handlers receive the text earlier ones returned, and auto review
+  // must read what the user typed.
   if (loaded.includes('inline-skill-invocation.ts'))
     assert.ok(loaded.indexOf('sandbox.ts') < loaded.indexOf('inline-skill-invocation.ts'));
   for (const entry of result.extensions) {

@@ -22,7 +22,7 @@ export async function approveUnsandboxed(
   justification: string | undefined,
   ctx: Pick<ExtensionContext, 'cwd' | 'hasUI' | 'ui'>,
   signal: AbortSignal | undefined,
-  asking?: (justification: string) => AbortSignal | undefined,
+  asking: (justification: string) => AbortSignal | undefined,
 ) {
   if (!justification?.trim()) {
     throw new Error(
@@ -34,7 +34,7 @@ export async function approveUnsandboxed(
       'Running a command outside the sandbox needs the user to approve it, and this session has no interactive UI to ask, so it did not run.',
     );
   }
-  const closing = asking?.(justification);
+  const closing = asking(justification);
   const escapes = [command, ctx.cwd, justification].some((field) => hidden.test(field));
   const show = (field: string) => indented(escapes ? escaped(field) : field);
   const approved = await ctx.ui.confirm(

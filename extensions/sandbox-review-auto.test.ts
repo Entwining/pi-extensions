@@ -3,17 +3,17 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { cleanup, outside } from '../tests/fixtures/sandbox-extension';
 import {
-  judgeSession,
+  reviewSession,
   justification,
   logLines,
-  prepareJudge,
-} from '../tests/fixtures/sandbox-judge-session';
+  prepareReview,
+} from '../tests/fixtures/sandbox-review-session';
 
-beforeEach(prepareJudge);
+beforeEach(prepareReview);
 afterAll(cleanup);
 
-test('in auto mode an allow before the user answers closes the dialog and runs the command', async () => {
-  const session = await judgeSession('auto');
+test('an allow before the user answers closes the dialog and runs the command', async () => {
+  const session = await reviewSession();
   await session.input('Run the visual regression tests.');
   const marker = join(outside, 'ran');
   // The user never answers.
@@ -21,24 +21,22 @@ test('in auto mode an allow before the user answers closes the dialog and runs t
   await session.bash({ command: `touch '${marker}'`, unsandboxed: true, justification });
   expect(existsSync(marker)).toBe(true);
   expect(session.dialogs).toHaveLength(1);
-  expect(session.notices).toEqual([
-    'The sandbox judge let this command run outside the sandbox: r',
-  ]);
+  expect(session.notices).toEqual(['Auto review let this command run outside the sandbox: r']);
   expect(await logLines(1)).toEqual([
-    expect.objectContaining({ verdict: 'allow', answer: 'judge' }),
+    expect.objectContaining({ verdict: 'allow', answer: 'auto' }),
   ]);
   await session.stop();
 });
 
-test('in auto mode the user decides what the judge does not allow, and a decline before an allow stands', async () => {
-  const session = await judgeSession('auto');
+test('the user decides what auto review does not allow, and a decline before an allow stands', async () => {
+  const session = await reviewSession();
   await session.input('Run the tests.');
   const marker = join(outside, 'ran-after-answer');
   const call = { command: `touch '${marker}'`, unsandboxed: true, justification };
 
   // An allow that comes after the user declined does not run the command.
   const verdict = Promise.withResolvers();
-  session.judge.waits = verdict.promise;
+  session.reviewer.waits = verdict.promise;
   expect(await session.bash(call)).toContain('was not approved');
   verdict.resolve(undefined);
   expect((await logLines(1))[0]).toEqual(
@@ -50,8 +48,8 @@ test('in auto mode the user decides what the judge does not allow, and a decline
   );
 
   // A review leaves the dialog open, and the command runs once the user approves.
-  session.judge.waits = undefined;
-  session.judge.reply = '{"reason": "deletes work", "verdict": "review"}';
+  session.reviewer.waits = undefined;
+  session.reviewer.reply = '{"reason": "deletes work", "verdict": "review"}';
   const answer = Promise.withResolvers();
   session.user.answers = answer.promise;
   session.user.approves = true;

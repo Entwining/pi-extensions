@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { judgeEscalation, keptMessages, parseVerdict } from './sandbox-judge';
+import { reviewEscalation, keptMessages, parseVerdict } from './sandbox-review';
 
 test.each([
   { reply: '{"reason": "a test run", "verdict": "allow"}', verdict: 'allow' },
@@ -35,34 +35,34 @@ test('keeps the first message and the newest that fit, each clipped to its head 
   expect(sizes.reduce((sum, size) => sum + size)).toBeLessThanOrEqual(64_000);
 });
 
-const judgeContext = (streamSimple: () => unknown) =>
+const reviewContext = (streamSimple: () => unknown) =>
   ({
     cwd: '/',
-    model: { provider: 'test', id: 'judge' },
+    model: { provider: 'test', id: 'reviewer' },
     sessionManager: { getBranch: () => [] },
     modelRegistry: { streamSimple },
-  }) as unknown as Parameters<typeof judgeEscalation>[1];
+  }) as unknown as Parameters<typeof reviewEscalation>[1];
 
-test('does not judge a command it would have to clip', async () => {
-  const ctx = judgeContext(() => {
+test('does not review a command it would have to clip', async () => {
+  const ctx = reviewContext(() => {
     throw new Error('the model was asked');
   });
   const command = `echo ${'x'.repeat(40_000)}`;
-  expect(await judgeEscalation({ command, justification: 'j' }, ctx, undefined)).toEqual({
+  expect(await reviewEscalation({ command, justification: 'j' }, ctx, undefined)).toEqual({
     verdict: 'review',
-    reason: 'command too long to judge whole',
-    failure: 'command too long to judge whole',
+    reason: 'command too long to review whole',
+    failure: 'command too long to review whole',
   });
 });
 
 test('a reply cut short has not settled on a verdict', async () => {
-  const ctx = judgeContext(() => ({
+  const ctx = reviewContext(() => ({
     result: async () => ({
       stopReason: 'length',
       content: [{ type: 'text', text: '{"reason": "r", "verdict": "allow"}' }],
     }),
   }));
-  expect(await judgeEscalation({ command: 'ls', justification: 'j' }, ctx, undefined)).toEqual({
+  expect(await reviewEscalation({ command: 'ls', justification: 'j' }, ctx, undefined)).toEqual({
     verdict: 'review',
     reason: 'stopped: length',
     failure: 'stopped: length',

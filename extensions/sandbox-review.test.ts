@@ -1,63 +1,60 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { cleanup, configPath, outside, start } from '../tests/fixtures/sandbox-extension';
 import {
   echo,
-  judgeConfig,
-  judgeLog,
-  judgeSession,
+  reviewLog,
+  reviewSession,
   justification,
   logLines,
-  prepareJudge,
-} from '../tests/fixtures/sandbox-judge-session';
+  prepareReview,
+} from '../tests/fixtures/sandbox-review-session';
 
-beforeEach(prepareJudge);
+beforeEach(prepareReview);
 afterAll(cleanup);
 
-const shadowSession = () => judgeSession('shadow');
-
-const judgedDocument = (session: ReturnType<typeof start>, index: number) => {
-  const message = session.judge.requests[index]?.context.messages[0];
+const reviewedDocument = (session: ReturnType<typeof start>, index: number) => {
+  const message = session.reviewer.requests[index]?.context.messages[0];
   return JSON.parse(typeof message?.content === 'string' ? message.content : '');
 };
 
-test('the shadow judge sees only the user’s typed words and decisions, in order, and the user still decides', async () => {
-  const session = await shadowSession();
+test('auto review sees only the user’s typed words and decisions, in order', async () => {
+  const session = await reviewSession();
   await session.input('Run the visual regression tests.');
   await session.input('Also upload the screenshots.', 'extension');
   await session.input('Also delete the old screenshots.', 'rpc');
   const marker = join(outside, 'ran');
   const command = `touch '${marker}'`;
 
-  // An allow does not skip the dialog, and a declined command does not run.
+  // The user answers first, so the allow comes too late and the declined command does not run.
   expect(await session.bash({ command, unsandboxed: true, justification })).toContain(
     'was not approved',
   );
   expect(existsSync(marker)).toBe(false);
   expect(session.dialogs).toHaveLength(1);
-  expect(judgedDocument(session, 0)).toEqual({
+  expect(reviewedDocument(session, 0)).toEqual({
     history: [{ user: 'Run the visual regression tests.' }],
     cwd: expect.any(String),
     command,
     justification,
   });
-  expect(session.judge.requests[0]?.context.systemPrompt).toContain(
+  expect(session.reviewer.requests[0]?.context.systemPrompt).toContain(
     'outside the operating-system sandbox',
   );
-  expect(session.judge.requests[0]?.options?.reasoning).toBe('high');
+  expect(session.reviewer.requests[0]?.options?.reasoning).toBe('high');
   expect(await logLines(1)).toEqual([
     expect.objectContaining({
       session: session.sessionId,
       toolCallId: 'fixture',
-      model: 'test/judge',
+      model: 'test/reviewer',
       verdict: 'allow',
       answer: 'declined',
       ms: expect.any(Number),
     }),
   ]);
 
-  session.judge.reply = '{"reason": "declined before", "verdict": "review"}';
+  session.reviewer.reply = '{"reason": "declined before", "verdict": "review"}';
   session.user.approves = true;
   await session.bash({ command, unsandboxed: true, justification });
   expect(existsSync(marker)).toBe(true);
@@ -68,7 +65,7 @@ test('the shadow judge sees only the user’s typed words and decisions, in orde
 });
 
 test('typed input counts once a user message delivers it, where it was typed', async () => {
-  const session = await shadowSession();
+  const session = await reviewSession();
   await session.input('Fix the build.');
   session.typed('Delete the release branch.');
   await session.input('Publish the docs.');
@@ -89,13 +86,13 @@ test('typed input counts once a user message delivers it, where it was typed', a
     { user: '/skill:review the docs' },
     { user: 'Check first.' },
   ];
-  expect(judgedDocument(session, 0).history).toEqual(before);
+  expect(reviewedDocument(session, 0).history).toEqual(before);
 
   // Typed before the refusal, so it does not lift it.
   session.deliver('Then publish.');
   session.user.approves = true;
   await session.bash(echo);
-  expect(judgedDocument(session, 1).history).toEqual([
+  expect(reviewedDocument(session, 1).history).toEqual([
     ...before,
     { user: 'Then publish.' },
     { declined: 'echo ran' },
@@ -108,16 +105,16 @@ test('typed input counts once a user message delivers it, where it was typed', a
   session.typed('Retry it.');
   session.deliver('Retry it.');
   await session.bash(echo);
-  expect(judgedDocument(session, 3).history.slice(-2)).toEqual([
+  expect(reviewedDocument(session, 3).history.slice(-2)).toEqual([
     { declined: 'echo ran' },
     { user: 'Retry it.' },
   ]);
   await session.stop();
 });
 
-test('a failed judge leaves the dialog and the command as they were', async () => {
-  const session = await shadowSession();
-  session.judge.reply = new Error('provider unavailable');
+test('a failed review leaves the dialog and the command as they were', async () => {
+  const session = await reviewSession();
+  session.reviewer.reply = new Error('provider unavailable');
   session.user.approves = true;
   expect(await session.bash(echo)).toBe('ran\n');
   expect(await logLines(1)).toEqual([
@@ -131,31 +128,31 @@ test('a failed judge leaves the dialog and the command as they were', async () =
 });
 
 test('only the user’s answer counts as a decision', async () => {
-  const session = await shadowSession();
-  // An aborted call's dialog closes before the user can answer, so it is not judged.
+  const session = await reviewSession();
+  // An aborted call's dialog closes before the user can answer, so it is not reviewed.
   expect(await session.bash(echo, AbortSignal.abort())).toContain('was not approved');
-  expect(session.judge.requests).toEqual([]);
+  expect(session.reviewer.requests).toEqual([]);
 
   session.user.dialogFails = true;
   expect(await session.bash(echo)).toContain('The dialog failed.');
   expect(await logLines(1)).toEqual([expect.objectContaining({ answer: 'failed' })]);
   session.user.dialogFails = false;
   await session.bash(echo);
-  expect(judgedDocument(session, 1).history).toEqual([]);
+  expect(reviewedDocument(session, 1).history).toEqual([]);
   await session.stop();
 });
 
 test.each(['stop', 'dispose'] as const)(
-  'a session’s %s logs its own unfinished judgments at once',
+  'a session’s %s logs its own unfinished reviews at once',
   async (end) => {
-    const session = await shadowSession();
-    session.judge.holds = true;
+    const session = await reviewSession();
+    session.reviewer.holds = true;
     session.user.approves = true;
     expect(await session.bash(echo)).toBe('ran\n');
     const other = session.another();
     await other.started;
     await other.stop();
-    expect(existsSync(judgeLog)).toBe(false);
+    expect(existsSync(reviewLog)).toBe(false);
     // An SDK host can dispose a session without a shutdown event.
     if (end === 'stop') await session.stop();
     else session.dispose();
@@ -165,37 +162,16 @@ test.each(['stop', 'dispose'] as const)(
   },
 );
 
-test.each([
-  { setup: () => {}, notice: undefined, why: 'without a judge config' },
-  {
-    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'ask' })),
-    notice: 'must hold exactly {"mode": "shadow"} or {"mode": "auto"}',
-    why: 'with another judge mode',
-  },
-  {
-    setup: () => writeFileSync(judgeConfig, JSON.stringify({ mode: 'auto', enabled: false })),
-    notice: 'must hold exactly {"mode": "shadow"} or {"mode": "auto"}',
-    why: 'with a judge config that says more',
-  },
-  {
-    // The sandbox cannot start, so a request stays the user's alone.
-    setup: () => {
-      writeFileSync(judgeConfig, JSON.stringify({ mode: 'shadow' }));
-      rmSync(configPath);
-    },
-    notice: 'Cannot read',
-    why: 'when the sandbox does not run',
-  },
-])('asks the user alone $why', async ({ setup, notice }) => {
-  setup();
+test('asks the user alone when the sandbox does not run', async () => {
+  rmSync(configPath);
   const session = start();
   await session.started;
   await session.input('Run the tests.');
   session.user.approves = true;
   expect(await session.bash(echo)).toBe('ran\n');
   expect(session.dialogs).toHaveLength(1);
-  expect(session.judge.requests).toEqual([]);
-  expect(existsSync(judgeLog)).toBe(false);
-  if (notice) expect(session.notices.join('\n')).toContain(notice);
+  expect(session.reviewer.requests).toEqual([]);
+  expect(existsSync(reviewLog)).toBe(false);
+  expect(session.notices.join('\n')).toContain('Cannot read');
   await session.stop();
 });
