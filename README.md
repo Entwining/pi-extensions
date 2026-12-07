@@ -1,10 +1,14 @@
 # Pi Extensions
 
-Extensions for [Pi](https://pi.dev/) that add inline skill invocation, session IDs in the footer, Agent Guard checks, an OS sandbox for shell commands, a default timeout for shell commands, and a DeepSeek reasoning workaround. Each extension can be enabled independently.
+Extensions for [Pi](https://pi.dev/) that add inline skill invocation, fullscreen selection quoting, session IDs in the footer, Agent Guard checks, an OS sandbox for shell commands, a default timeout for shell commands, and a DeepSeek reasoning workaround. Each extension can be enabled independently.
 
 ## Invoke skills inside a prompt
 
 Type `/skill-name` inside an interactive prompt to complete and highlight a skill mention. The [first mention outside code invokes the skill through Pi](docs/usage.md#inline-skill-invocation). Other mentions are named to the model, which decides whether to use them.
+
+## Quote the selection into the prompt
+
+In fullscreen Pi, press Alt+Shift+Q to [add the text selected with the mouse to the prompt](docs/usage.md#quote-selection) as a Markdown quote.
 
 ## Identify the session
 

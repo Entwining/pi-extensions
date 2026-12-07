@@ -25,6 +25,7 @@ const hooks = new Map([
   ['agent-guard.ts', ['tool_call']],
   ['bash-timeout.ts', ['before_agent_start', 'tool_call', 'tool_result']],
   ['inline-skill-invocation.ts', ['context', 'input', 'session_start']],
+  ['quote-selection.ts', ['session_start']],
   ['sandbox.ts', ['input', 'session_shutdown', 'session_start', 'tool_call', 'user_bash']],
   ['session-id-footer.ts', ['session_start']],
   ['strip-reasoning-filler.ts', ['before_provider_request']],

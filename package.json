@@ -1,7 +1,7 @@
 {
   "name": "@entwining/pi-extensions",
   "private": true,
-  "description": "Pi extensions for inline skill invocation, session IDs in the footer, Agent Guard tool-call checks, an OS sandbox for shell commands, a default timeout for shell commands, and a reasoning workaround.",
+  "description": "Pi extensions for inline skill invocation, fullscreen selection quoting, session IDs in the footer, Agent Guard tool-call checks, an OS sandbox for shell commands, a default timeout for shell commands, and a reasoning workaround.",
   "keywords": [
     "pi-package"
   ],
@@ -47,6 +47,7 @@
       "./extensions/sandbox.ts",
       "./extensions/bash-timeout.ts",
       "./extensions/inline-skill-invocation.ts",
+      "./extensions/quote-selection.ts",
       "./extensions/session-id-footer.ts",
       "./extensions/strip-reasoning-filler.ts"
     ]

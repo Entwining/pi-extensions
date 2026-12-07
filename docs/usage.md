@@ -6,6 +6,10 @@
 
 The extension replaces Pi's editor. Other extensions replacing the same component can affect its composition.
 
+## Quote selection
+
+In fullscreen Pi, select text with the mouse and press Alt+Shift+Q to append a Markdown quote. The cursor moves below it for your reply.
+
 ## Session footer
 
 `session-id-footer.ts` inserts the session ID below the working directory. It retains Pi's footer statistics and extension statuses.
