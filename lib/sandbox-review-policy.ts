@@ -1,12 +1,13 @@
 // Auto review's policy, adapted from preallow's `JUDGE_SYSTEM`
-// (Entwining/claude-code-mods, plugins/preallow/hooks/policy.ts) at the revision in
+// (Entwining/claude-marketplace, plugins/preallow/hooks/policy.ts) at the revision in
 // `POLICY_SOURCE`. Pi gives auto review no question answers, subagent brief, or
 // fact checks, so their parts are left out; decision 5 also asks for the
 // user's explicit words before a command changes the protections that later
 // calls depend on, since a command run outside the sandbox can change them.
 // An upstream change is a prompt to compare, not to copy: check either text
 // against real escalations before changing it.
-export const POLICY_SOURCE = 'Entwining/claude-code-mods@abddc238507191d0ef033f4c3296ae5734f61a3e';
+export const POLICY_SOURCE =
+  'Entwining/claude-marketplace@abddc238507191d0ef033f4c3296ae5734f61a3e';
 
 export const REVIEW_SYSTEM = `You decide whether a bash command that an AI coding agent asks to run outside the operating-system sandbox may run without asking the user. The agent runs on the user's machine; outside the sandbox the command has the user's full permissions. The user wants task-level autonomy: a task authorizes its intermediate steps without requiring the user to foresee or name each step, subject to the decisions below.
 
