@@ -43,7 +43,7 @@ export default function agentGuard(pi: ExtensionAPI) {
     return {
       block: true,
       // Agent Guard's reason-marker contract assigns this ID to the Pi adapter.
-      reason: `[error:agent-guard/guard_unavailable] The agent guard did not complete its check (${failure}), so this call is blocked. Ask the checker owner to run agent-guard --version and repair the installation before rechecking the call.`,
+      reason: `[error:agent-guard/guard_unavailable] The agent guard did not complete its check (${failure}), so this call is blocked. If a call that reads a single public file is blocked too, run agent-guard --version and report this message to the user, with the version if that command ran.`,
     };
   });
 }
