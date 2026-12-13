@@ -3,7 +3,7 @@
   "extends": ["config:best-practices", "schedule:daily"],
   "timezone": "Asia/Singapore",
   "description": [
-    "main has no required status checks, so platformAutomerge stays false and Renovate waits for PR checks before merging.",
+    "platformAutomerge stays false so Renovate waits for all PR checks, including those GitHub doesn't require.",
     "semantic-release releases from commit types, so semanticCommits is enabled instead of detected from recent commits: updates to package.json dependencies commit as fix and release a patch, and other updates commit as chore.",
     "Pi often releases more than once a week, and the footer adapter depends on its internals, so updates are checked daily.",
     "config:best-practices sets the npm release age through security:minimumReleaseAgeNpm. A pin younger than the workflow's --min-release-age fails its resolution check unless the check exempts the package, because npm also resolves the dev dependencies that Pi's Git installation omits."
