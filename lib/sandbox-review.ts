@@ -23,8 +23,8 @@ const JUSTIFICATION_CHARS = 8000;
 // A clipped command could hide what its middle does, so a longer one is not
 // reviewed.
 const COMMAND_CHARS = 32_000;
-// The dialog is open while auto review runs, so the limit bounds its request,
-// not the user's wait.
+// A review that passes it refuses the command, so it bounds how long the agent
+// waits when no user answers.
 const REVIEW_TIMEOUT_MS = 60_000;
 
 // The head and tail of a long text, where a message usually puts its request
