@@ -6,6 +6,7 @@ import {
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readPolicy } from './sandbox-config';
+import { isExcluded } from './sandbox-exclusion';
 import { linkedGitDir, literal, protectedPaths } from './sandbox-paths';
 import { compileWritePolicy, type WritePolicy } from './sandbox-write-policy';
 
@@ -15,6 +16,8 @@ export type Sandbox = {
   shell: string;
   tmp: string;
   policy: WritePolicy;
+  // The words of each `excludedCommands` entry.
+  excluded: string[][];
 };
 type ExecArgs = Parameters<BashOperations['exec']>;
 
@@ -42,6 +45,21 @@ export async function runInSandbox(sandbox: Sandbox, ...[command, cwd, options]:
   return outerShell.exec(`/usr/bin/${wrapped}`, cwd, options);
 }
 
+// Runs a command in the sandbox, or with `local`, as an approved request to
+// leave it runs, when the command is one the policy excludes. Pi puts the
+// shell command prefix from its settings in front of the command.
+export function runBash(
+  sandbox: Sandbox,
+  local: BashOperations,
+  prefix: string | undefined,
+  ...[command, cwd, options]: ExecArgs
+) {
+  const lead = prefix ? `${prefix}\n` : '';
+  return command.startsWith(lead) && isExcluded(command.slice(lead.length), sandbox.excluded)
+    ? local.exec(command, cwd, options)
+    : runInSandbox(sandbox, command, cwd, options);
+}
+
 type Start = {
   cwd: string;
   configPath: string;
@@ -57,7 +75,7 @@ export async function startSandbox(session: Start): Promise<Sandbox> {
   const runtime: Runtime = await import('@anthropic-ai/sandbox-runtime');
   const { macGetMandatoryDenyEntries } =
     await import('@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js');
-  const config = await readPolicy(session.configPath);
+  const { config, excluded } = await readPolicy(session.configPath);
   // Resolved where Pi checked that it exists, so the inner shell is the same
   // file whatever directory a command runs in.
   const shell = resolve(getShellConfig(session.shellPath).shell);
@@ -110,6 +128,7 @@ export async function startSandbox(session: Start): Promise<Sandbox> {
       shell,
       tmp,
       policy: await compileWritePolicy(manager.getFsWriteConfig(), mandatory),
+      excluded,
     };
     let output = '';
     const probe = await runInSandbox(sandbox, 'true', session.cwd, {

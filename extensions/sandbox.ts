@@ -16,9 +16,10 @@ import {
   escalationGuideline,
   escalationParameters,
 } from '../lib/sandbox-escalation';
+import { isExcluded, noteExclusion } from '../lib/sandbox-exclusion';
 import { removeTree } from '../lib/sandbox-paths';
-import { quote, runInSandbox, startSandbox, type Sandbox } from '../lib/sandbox-session';
-import { expandPath, resolveWriteTarget, writeToolDenial } from '../lib/sandbox-write-policy';
+import { quote, runBash, runInSandbox, startSandbox, type Sandbox } from '../lib/sandbox-session';
+import { expandPath, writeToolBlock } from '../lib/sandbox-write-policy';
 import { guard } from './agent-guard';
 
 type Holder = { stopping?: Promise<unknown> };
@@ -96,12 +97,14 @@ export default function sandbox(pi: ExtensionAPI) {
     });
   };
 
-  const local = (): BashOperations => createLocalBashOperations({ shellPath });
+  // A running sandbox's shell is resolved, so it runs from any directory.
+  const local = (sandbox?: Sandbox): BashOperations =>
+    createLocalBashOperations({ shellPath: sandbox?.shell ?? shellPath });
   const operationsFor = (owner?: Owner): BashOperations => ({
     async exec(...args) {
       if (owner && unsandboxed.has(owner)) return local().exec(...args);
       if (!active || active.owner !== owner) throw new Error(unavailable(owner));
-      return runInSandbox(active, ...args);
+      return runBash(active, local(active), settings.shellCommandPrefix, ...args);
     },
   });
   const bashFor = (operations: BashOperations) =>
@@ -125,10 +128,15 @@ export default function sandbox(pi: ExtensionAPI) {
       // Pi applies shellCommandPrefix only to the built-in bash tool this one replaces.
       const prefix = settings.shellCommandPrefix;
       const call = { ...params, command: prefix ? `${prefix}\n${params.command}` : params.command };
-      if (!requested || unsandboxed.has(owner))
-        return bashFor(operationsFor(owner)).execute(toolCallId, call, ...rest);
-      await approval.approve(call.command, justification, ctx, signal, { toolCallId, prefix });
-      return bashFor(local()).execute(toolCallId, call, ...rest);
+      const sandbox = active?.owner === owner ? active : undefined;
+      // A call that is one excluded command leaves the sandbox without approval.
+      const outside = !!sandbox && isExcluded(params.command, sandbox.excluded);
+      if (requested && !unsandboxed.has(owner) && !outside) {
+        await approval.approve(call.command, justification, ctx, signal, { toolCallId, prefix });
+        return bashFor(local(sandbox)).execute(toolCallId, call, ...rest);
+      }
+      const result = await bashFor(operationsFor(owner)).execute(toolCallId, call, ...rest);
+      return noteExclusion(params.command, outside ? [] : sandbox?.excluded, result);
     },
     // Registering a tool otherwise activates it, which would give bash to a
     // session whose tool selection leaves it out. Pi's default selection names
@@ -155,18 +163,11 @@ export default function sandbox(pi: ExtensionAPI) {
     }
     if (!isToolCallEventType('write', event) && !isToolCallEventType('edit', event)) return;
     if (active?.owner !== owner) return { block: true, reason: unavailable(owner) };
-    let target = event.input.path;
-    let reason;
-    try {
-      target = resolveWriteTarget(target, ctx.cwd);
-      reason = writeToolDenial(target, active.policy);
-    } catch (error) {
-      reason = `its path could not be resolved (${error instanceof Error ? error.message : error})`;
-    }
+    const reason = writeToolBlock(event.toolName, event.input.path, ctx.cwd, active.policy);
     if (!reason) return;
     return {
       block: true,
-      reason: `The sandbox write policy blocks ${event.toolName} on ${target} because ${reason}. Write inside the working directory or another writable path; the policy in ${configPath} cannot be changed from this session.`,
+      reason: `${reason} Write inside the working directory or another writable path; the policy in ${configPath} cannot be changed from this session.`,
     };
   });
 

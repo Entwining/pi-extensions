@@ -10,7 +10,7 @@ export const escalationParameters = {
   unsandboxed: Type.Optional(
     Type.Boolean({
       description:
-        'Run this command outside the OS sandbox, only after the sandbox blocked it. It runs only once the exact command is approved.',
+        'Run this command outside the OS sandbox, only after the sandbox blocked it. It runs only once the exact command is approved, unless the policy excludes it from the sandbox.',
     }),
   ),
   justification: Type.Optional(

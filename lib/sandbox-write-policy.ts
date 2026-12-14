@@ -163,3 +163,16 @@ export function writeToolDenial(target: string, policy: WritePolicy): string | u
   }
   return undefined;
 }
+
+// Why the policy blocks a write or edit call on `path`, if it does.
+export function writeToolBlock(tool: string, path: string, cwd: string, policy: WritePolicy) {
+  let target = path;
+  let reason;
+  try {
+    target = resolveWriteTarget(path, cwd);
+    reason = writeToolDenial(target, policy);
+  } catch (error) {
+    reason = `its path could not be resolved (${error instanceof Error ? error.message : error})`;
+  }
+  return reason && `The sandbox write policy blocks ${tool} on ${target} because ${reason}.`;
+}

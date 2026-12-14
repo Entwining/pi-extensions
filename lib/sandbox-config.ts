@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { plainWords } from './sandbox-exclusion';
 
 export async function readPolicy(configPath: string) {
   const { SandboxRuntimeConfigSchema } = await import('@anthropic-ai/sandbox-runtime');
@@ -10,12 +11,23 @@ export async function readPolicy(configPath: string) {
       `Cannot read ${configPath} (${error instanceof Error ? error.message : error}).`,
     );
   }
-  const parsed = SandboxRuntimeConfigSchema.safeParse(JSON.parse(text));
+  const json = JSON.parse(text);
+  const parsed = SandboxRuntimeConfigSchema.safeParse(json);
   if (!parsed.success) throw new Error(`${configPath} is invalid: ${parsed.error.message}`);
   if (parsed.data.filesystem.disabled) {
     throw new Error(
       `${configPath} sets filesystem.disabled, which would let commands rewrite the policy itself. Start Pi with --no-sandbox to run commands without the sandbox.`,
     );
   }
-  return parsed.data;
+  // This package's own setting, which Sandbox Runtime's schema drops.
+  const entries: unknown = json.excludedCommands === undefined ? [] : json.excludedCommands;
+  const excluded = Array.isArray(entries)
+    ? entries.map((entry) => (typeof entry === 'string' ? plainWords(entry) : undefined))
+    : [undefined];
+  if (!excluded.every((words) => words !== undefined)) {
+    throw new Error(
+      `${configPath} is invalid: excludedCommands must list commands as strings of plain words, such as "slackcli auth login-auto".`,
+    );
+  }
+  return { config: parsed.data, excluded };
 }
