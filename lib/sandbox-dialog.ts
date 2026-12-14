@@ -15,26 +15,13 @@ const escaped = (text: string) =>
 // Each line of a field is indented, so a field cannot pass for another's label.
 const indented = (text: string) => text.replaceAll(/^/gm, '  ');
 
-// `asking` runs when the dialog opens, with the justification it shows, and
-// can return a signal that closes the dialog. Resolves to the user's answer.
+// Resolves to the user's answer; `signal` closes the dialog without one.
 export async function approveUnsandboxed(
   command: string,
-  justification: string | undefined,
-  ctx: Pick<ExtensionContext, 'cwd' | 'hasUI' | 'ui'>,
+  justification: string,
+  ctx: Pick<ExtensionContext, 'cwd' | 'ui'>,
   signal: AbortSignal | undefined,
-  asking: (justification: string) => AbortSignal | undefined,
 ) {
-  if (!justification?.trim()) {
-    throw new Error(
-      'A command outside the sandbox needs a justification to show the user, so it did not run.',
-    );
-  }
-  if (!ctx.hasUI) {
-    throw new Error(
-      'Running a command outside the sandbox needs the user to approve it, and this session has no interactive UI to ask, so it did not run.',
-    );
-  }
-  const closing = asking(justification);
   const escapes = [command, ctx.cwd, justification].some((field) => hidden.test(field));
   const show = (field: string) => indented(escapes ? escaped(field) : field);
   const approved = await ctx.ui.confirm(
@@ -50,7 +37,7 @@ export async function approveUnsandboxed(
         : []),
       '\nIt runs with your full permissions. If it already ran inside the sandbox, that attempt may have left partial changes.',
     ].join('\n'),
-    { signal: closing && signal ? AbortSignal.any([signal, closing]) : (closing ?? signal) },
+    { signal },
   );
   // In RPC mode Pi passes on the client's answer without checking its type.
   return approved === true;

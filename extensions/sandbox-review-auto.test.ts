@@ -68,8 +68,18 @@ test('the user decides what auto review does not allow, and a decline before an 
   await session.stop();
 });
 
-test('a sandbox that fails to restart leaves a running review to finish and the user to decide', async () => {
+// Requests the sandbox no longer covers get no review, so closing this dialog
+// would only bring the next request's dialog, which waits for the user anyway.
+test.each([
+  { outcome: 'an allow', reply: undefined, logged: { verdict: 'allow' } },
+  {
+    outcome: 'a failure',
+    reply: new Error('provider unavailable'),
+    logged: { failure: 'error: provider unavailable' },
+  },
+])('a sandbox that fails to restart leaves $outcome to the user', async ({ reply, logged }) => {
   const session = await reviewSession();
+  if (reply) session.reviewer.reply = reply;
   const verdict = Promise.withResolvers();
   session.reviewer.waits = verdict.promise;
   const answer = Promise.withResolvers();
@@ -87,9 +97,7 @@ test('a sandbox that fails to restart leaves a running review to finish and the 
   expect(done).toBe(false);
   answer.resolve(undefined);
   expect(await result).toBe('ran\n');
-  expect(await logLines(1)).toEqual([
-    expect.objectContaining({ verdict: 'allow', answer: 'approved' }),
-  ]);
+  expect(await logLines(1)).toEqual([expect.objectContaining({ ...logged, answer: 'approved' })]);
   await session.stop();
 });
 
@@ -113,4 +121,64 @@ test('an allow that arrives after the session is disposed closes nothing', async
   expect(rejections).toEqual([]);
   call.abort();
   expect(await result).toContain('was not approved');
+});
+
+test('without dialogs, as in print mode, auto review alone decides', async () => {
+  const session = await reviewSession();
+  session.user.hasUI = false;
+  await session.input('Run the visual regression tests.');
+  const marker = (name: string) => join(outside, name);
+  const call = (name: string) => ({
+    command: `touch '${marker(name)}'`,
+    unsandboxed: true,
+    justification,
+  });
+
+  await session.bash(call('allowed'));
+  expect(existsSync(marker('allowed'))).toBe(true);
+  expect(await logLines(1)).toEqual([
+    expect.objectContaining({ verdict: 'allow', answer: 'auto' }),
+  ]);
+
+  session.reviewer.reply = '{"reason": "deletes work", "verdict": "review"}';
+  expect(await session.bash(call('reviewed'))).toContain(
+    'Auto review did not allow running this command outside the sandbox: deletes work. This session has no interactive UI to ask the user, so it did not run.',
+  );
+  session.reviewer.reply = new Error('provider unavailable');
+  expect(await session.bash(call('failed'))).toContain(
+    'Auto review reached no verdict on running this command outside the sandbox (error: provider unavailable), so it did not run.',
+  );
+  expect(existsSync(marker('reviewed')) || existsSync(marker('failed'))).toBe(false);
+  expect((await logLines(3)).slice(1)).toEqual([
+    expect.objectContaining({ verdict: 'review', reason: 'deletes work', answer: 'refused' }),
+    expect.objectContaining({ failure: 'error: provider unavailable', answer: 'refused' }),
+  ]);
+  expect(session.dialogs).toEqual([]);
+  // A refusal is not the user's, so later reviews do not read it as declined.
+  const declined = session.entries.filter(
+    (entry) => entry.type === 'custom' && entry.customType === 'sandbox-declined-command',
+  );
+  expect(declined).toEqual([]);
+  await session.stop();
+});
+
+test('without dialogs, a request the sandbox no longer covers is refused', async () => {
+  const session = await reviewSession();
+  session.user.hasUI = false;
+  // An allow that arrives after the sandbox failed to restart.
+  const verdict = Promise.withResolvers();
+  session.reviewer.waits = verdict.promise;
+  const result = session.bash(echo);
+  while (session.reviewer.requests.length === 0) await Bun.sleep(1);
+  rmSync(configPath);
+  await session.restart();
+  verdict.resolve(undefined);
+  expect(await result).toContain('no interactive UI to ask');
+  expect(await logLines(1)).toEqual([
+    expect.objectContaining({ verdict: 'allow', answer: 'refused' }),
+  ]);
+  // A sandbox that did not start is not reviewed at all.
+  expect(await session.bash(echo)).toContain('no interactive UI to ask');
+  expect(session.reviewer.requests).toHaveLength(1);
+  await session.stop();
 });

@@ -26,9 +26,6 @@ test('runs a bash call outside the sandbox only after the user approves that com
   expect(await session.bash({ command, unsandboxed: true, justification: ' ' })).toContain(
     'needs a justification',
   );
-  session.user.hasUI = false;
-  expect(await session.bash(call)).toContain('no interactive UI');
-  session.user.hasUI = true;
   expect(await session.bash(call)).toContain('was not approved');
   expect(existsSync(marker)).toBe(false);
   expect(wrapped).toEqual([]);

@@ -2,21 +2,29 @@ import { expect, spyOn, test } from 'bun:test';
 import { reviewEscalation, keptMessages, parseVerdict } from './sandbox-review';
 
 test.each([
-  { reply: '{"reason": "a test run", "verdict": "allow"}', verdict: 'allow' },
+  { reply: '{"reason": "a test run", "verdict": "allow"}', verdict: 'allow', failed: false },
   {
     reply: 'It runs the suite.\n```json\n{"reason": "r", "verdict": "allow"}\n```',
     verdict: 'allow',
+    failed: false,
   },
-  { reply: '{"reason": "r", "verdict": "check", "check": []}', verdict: 'review' },
+  { reply: '{"reason": "deletes work", "verdict": "review"}', verdict: 'review', failed: false },
+  // A reply outside the policy's format has given no verdict.
+  { reply: '{"reason": "r", "verdict": "check", "check": []}', verdict: 'review', failed: true },
+  { reply: '{"reason": null, "verdict": "allow"}', verdict: 'review', failed: true },
+  { reply: '{}', verdict: 'review', failed: true },
   // Anything after the verdict, or a second verdict, leaves it unsettled.
-  { reply: '{"reason": "r", "verdict": "allow"} Actually, wait.', verdict: 'review' },
+  { reply: '{"reason": "r", "verdict": "allow"} Actually, wait.', verdict: 'review', failed: true },
   {
     reply: 'First {"verdict": "review"}, then {"reason": "r", "verdict": "allow"}',
     verdict: 'review',
+    failed: true,
   },
-  { reply: '', verdict: 'review' },
-])('reads $reply as $verdict', ({ reply, verdict }) => {
-  expect(parseVerdict(reply).verdict).toBe(verdict);
+  { reply: '', verdict: 'review', failed: true },
+])('reads $reply as $verdict', ({ reply, verdict, failed }) => {
+  const read = parseVerdict(reply);
+  expect(read.verdict).toBe(verdict);
+  expect(read.failure !== undefined).toBe(failed);
 });
 
 test('keeps the first message and the newest that fit, each clipped to its head and tail', () => {
@@ -71,6 +79,19 @@ test('a verdict that comes after the deadline does not count', async () => {
     });
   } finally {
     deadline.mockRestore();
+  }
+});
+
+test('the deadline ends a review whose provider does not stop', async () => {
+  const deadline = new AbortController();
+  const timeout = spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  try {
+    const ctx = reviewContext(() => ({ result: () => new Promise(() => {}) }));
+    const review = reviewEscalation({ command: 'ls', justification: 'j' }, ctx, undefined);
+    deadline.abort();
+    expect(await review).toEqual({ verdict: 'review', reason: 'timeout', failure: 'timeout' });
+  } finally {
+    timeout.mockRestore();
   }
 });
 

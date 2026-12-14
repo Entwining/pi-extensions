@@ -112,18 +112,26 @@ test('typed input counts once a user message delivers it, where it was typed', a
   await session.stop();
 });
 
-test('a failed review leaves the dialog and the command as they were', async () => {
+test('a review that fails before the user answers closes the dialog and refuses the command', async () => {
   const session = await reviewSession();
   session.reviewer.reply = new Error('provider unavailable');
+  // The user never answers.
+  session.user.answers = new Promise(() => {});
   session.user.approves = true;
-  expect(await session.bash(echo)).toBe('ran\n');
+  expect(await session.bash(echo)).toContain(
+    'Auto review reached no verdict on running this command outside the sandbox (error: provider unavailable), so it did not run.',
+  );
+  expect(session.dialogs).toHaveLength(1);
+  expect(session.notices).toEqual([expect.stringContaining('instead of waiting for your answer')]);
   expect(await logLines(1)).toEqual([
     expect.objectContaining({
       verdict: 'review',
       failure: 'error: provider unavailable',
-      answer: 'approved',
+      answer: 'refused',
     }),
   ]);
+  // A refusal is not the user's, so auto review does not read it as a declined command.
+  expect(session.entries.filter((entry) => entry.type === 'custom')).toEqual([]);
   await session.stop();
 });
 
