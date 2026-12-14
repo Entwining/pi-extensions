@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
@@ -17,6 +17,7 @@ import {
   setPlatform,
   start,
 } from '../tests/fixtures/sandbox-extension';
+import { tmpRequests } from '../tests/fixtures/sandbox-private-tmp';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 beforeEach(prepare);
@@ -118,8 +119,11 @@ test('lets commands use sockets in the private TMPDIR as well as those the polic
     privateTmp(),
   ]);
   // Tools bind sockets in directories of their own there, as a cargo cache
-  // wrapper does, and macOS refuses a socket path of 104 bytes or more.
-  const socket = join(privateTmp(), 'mbx-session-cAjTKA', 'cache-agent.sock');
+  // wrapper does, and macOS refuses a socket path of 104 bytes or more. The
+  // fixture moves the directory, which the session asked for in /tmp.
+  expect(tmpRequests.count).toBe(1);
+  const tmp = join(realpathSync('/tmp'), 'pi-sandbox-XXXXXX');
+  const socket = join(tmp, 'mbx-session-cAjTKA', 'cache-agent.sock');
   expect(Buffer.byteLength(socket)).toBeLessThan(104);
   await session.stop();
 });
