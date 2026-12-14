@@ -16,6 +16,7 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import { quote } from '../../lib/sandbox-session';
 import { dialogUser } from './sandbox-dialog-user';
+import { redirectPrivateTmp, tmpRequests } from './sandbox-private-tmp';
 import { reviewModel } from './sandbox-review-model';
 
 // Drives the sandbox extension in an isolated agent directory. The OS sandbox
@@ -70,6 +71,7 @@ mock.module('@anthropic-ai/sandbox-runtime', () => ({
     },
   },
 }));
+redirectPrivateTmp(root);
 const { default: sandbox } = await import('../../extensions/sandbox');
 
 // Each test file's cleanup removes the tree, so the next file's tests make it again.
@@ -81,6 +83,7 @@ export function prepare() {
   manager.initialized = undefined;
   manager.shell = undefined;
   manager.resetError = undefined;
+  tmpRequests.count = 0;
   // A test that fails before stopping its session must not block the next one.
   Reflect.deleteProperty(globalThis, Symbol.for('pi-extensions/sandbox'));
   setPlatform('darwin');
