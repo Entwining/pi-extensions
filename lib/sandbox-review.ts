@@ -166,23 +166,21 @@ function lastValue(text: string): unknown {
 
 const VERDICT_FIELD = /"verdict"\s*:\s*"([^"\\]*)"/g;
 
-// Only a reply that ends with a JSON object answering `allow` allows, and one
-// that states different verdicts along the way has not settled on one.
+const failed = (failure: string): Verdict => ({ verdict: 'review', reason: failure, failure });
+
+// Only a reply that ends with a JSON object in the policy's reply format
+// gives a verdict, and one that states different verdicts along the way has
+// not settled on one.
 export function parseVerdict(text: string): Verdict {
   const reply = lastValue(text);
-  if (typeof reply !== 'object' || reply === null)
-    return { verdict: 'review', reason: 'unparsed reply', failure: 'unparsed reply' };
+  if (typeof reply !== 'object' || reply === null) return failed('unparsed reply');
   const stated = new Set(Array.from(text.matchAll(VERDICT_FIELD), (match) => match[1]));
-  if (stated.size > 1) {
-    const failure = `conflicting verdicts: ${[...stated].join(', ')}`;
-    return { verdict: 'review', reason: failure, failure };
-  }
+  if (stated.size > 1) return failed(`conflicting verdicts: ${[...stated].join(', ')}`);
   const verdict = 'verdict' in reply ? reply.verdict : undefined;
   const reason = 'reason' in reply ? reply.reason : undefined;
-  return {
-    verdict: verdict === 'allow' ? 'allow' : 'review',
-    reason: typeof reason === 'string' ? reason : `verdict ${String(verdict)}`,
-  };
+  if ((verdict !== 'allow' && verdict !== 'review') || typeof reason !== 'string')
+    return failed('reply outside the verdict format');
+  return { verdict, reason };
 }
 
 type ReviewContext = Pick<
@@ -198,41 +196,47 @@ export async function reviewEscalation(
   ctx: ReviewContext,
   signal: AbortSignal | undefined,
 ): Promise<Verdict> {
-  const review = (failure: string): Verdict => ({ verdict: 'review', reason: failure, failure });
-  if (call.command.length > COMMAND_CHARS) return review('command too long to review whole');
+  if (call.command.length > COMMAND_CHARS) return failed('command too long to review whole');
   const { model } = ctx;
-  if (!model) return review('no model selected');
+  if (!model) return failed('no model selected');
   const deadline = AbortSignal.timeout(REVIEW_TIMEOUT_MS);
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  // A provider need not stop when the signal aborts, so the review does not
+  // wait for it to; a reply that arrives later is dropped.
+  const stopped = new Promise<undefined>((resolve) => {
+    if (stop.aborted) resolve(undefined);
+    else stop.addEventListener('abort', () => resolve(undefined), { once: true });
+  });
   try {
-    const reply = await ctx.modelRegistry
-      .streamSimple(
-        model,
-        {
-          systemPrompt: REVIEW_SYSTEM,
-          messages: [
-            {
-              role: 'user',
-              content: reviewPrompt(ctx.sessionManager.getBranch(), ctx.cwd, call),
-              timestamp: Date.now(),
-            },
-          ],
-        },
-        {
-          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-          reasoning: ctx.thinkingLevel === 'off' ? undefined : ctx.thinkingLevel,
-        },
-      )
-      .result();
+    const reply = await Promise.race([
+      ctx.modelRegistry
+        .streamSimple(
+          model,
+          {
+            systemPrompt: REVIEW_SYSTEM,
+            messages: [
+              {
+                role: 'user',
+                content: reviewPrompt(ctx.sessionManager.getBranch(), ctx.cwd, call),
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          { signal: stop, reasoning: ctx.thinkingLevel === 'off' ? undefined : ctx.thinkingLevel },
+        )
+        .result(),
+      stopped,
+    ]);
     // A provider can still finish normally after the deadline, too late to count.
-    if (deadline.aborted) return review('timeout');
-    if (reply.stopReason === 'aborted') return review('aborted');
-    if (reply.stopReason === 'error') return review(`error: ${reply.errorMessage ?? 'unknown'}`);
+    if (deadline.aborted) return failed('timeout');
+    if (!reply || reply.stopReason === 'aborted') return failed('aborted');
+    if (reply.stopReason === 'error') return failed(`error: ${reply.errorMessage ?? 'unknown'}`);
     // A reply cut short, such as at the output limit, has not settled on a verdict.
-    if (reply.stopReason !== 'stop') return review(`stopped: ${reply.stopReason}`);
+    if (reply.stopReason !== 'stop') return failed(`stopped: ${reply.stopReason}`);
     return parseVerdict(
       reply.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
     );
   } catch (error) {
-    return review(`error: ${error instanceof Error ? error.message : String(error)}`);
+    return failed(`error: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

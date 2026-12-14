@@ -68,8 +68,18 @@ test('the user decides what auto review does not allow, and a decline before an 
   await session.stop();
 });
 
-test('a sandbox that fails to restart leaves a running review to finish and the user to decide', async () => {
+// Requests the sandbox no longer covers get no review, so closing this dialog
+// would only bring the next request's dialog, which waits for the user anyway.
+test.each([
+  { outcome: 'an allow', reply: undefined, logged: { verdict: 'allow' } },
+  {
+    outcome: 'a failure',
+    reply: new Error('provider unavailable'),
+    logged: { failure: 'error: provider unavailable' },
+  },
+])('a sandbox that fails to restart leaves $outcome to the user', async ({ reply, logged }) => {
   const session = await reviewSession();
+  if (reply) session.reviewer.reply = reply;
   const verdict = Promise.withResolvers();
   session.reviewer.waits = verdict.promise;
   const answer = Promise.withResolvers();
@@ -87,9 +97,7 @@ test('a sandbox that fails to restart leaves a running review to finish and the 
   expect(done).toBe(false);
   answer.resolve(undefined);
   expect(await result).toBe('ran\n');
-  expect(await logLines(1)).toEqual([
-    expect.objectContaining({ verdict: 'allow', answer: 'approved' }),
-  ]);
+  expect(await logLines(1)).toEqual([expect.objectContaining({ ...logged, answer: 'approved' })]);
   await session.stop();
 });
 
