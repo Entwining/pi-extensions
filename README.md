@@ -18,7 +18,7 @@ Extensions for [Pi](https://pi.dev/). Each extension can be enabled independentl
 pi install git:github.com/Entwining/pi-extensions
 ```
 
-This loads every extension in the package. `agent-guard.ts` requires Apple Silicon macOS and Agent Guard installed through Homebrew. Without it, every guarded tool call is blocked; [disable that extension or select only the extensions you need](docs/setup.md#install). `sandbox.ts` blocks shell commands, `write`, and `edit` on systems other than macOS and until [its policy file](docs/usage.md#os-sandbox) exists.
+This loads every extension in the package. `agent-guard.ts` requires Apple Silicon macOS and Agent Guard installed through Homebrew. Without it, every guarded tool call is blocked; [disable that extension or select only the extensions you need](docs/setup.md#install). `sandbox.ts` requires macOS and [a sandbox policy](docs/usage.md#os-sandbox). Without them, print and JSON runs exit before the first prompt, and interactive and RPC sessions block shell commands, `write`, and `edit`.
 
 [Updates follow the default branch unless you pin a Git tag or commit](docs/setup.md#update). The package is distributed through Git, not npm.
 

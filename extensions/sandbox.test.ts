@@ -141,7 +141,7 @@ test.each([
       manager.wrap = () =>
         'echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71';
     },
-    message: 'does not allow a nested one',
+    message: 'cannot nest Seatbelt sandboxes',
   },
   { problem: 'Linux', setup: () => setPlatform('linux'), message: 'supports only macOS' },
   {
