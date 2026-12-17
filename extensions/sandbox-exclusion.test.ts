@@ -50,7 +50,7 @@ test('runs an excluded command outside the sandbox without asking, and only alon
   expect(await session.bash({ command: `${report} 2>&1 | cat` })).toBe(insideLine + note);
   expect(
     await session.bash({ command: `${report} 2>&1`, unsandboxed: true, justification: 'Denied.' }),
-  ).toContain('was not approved');
+  ).toContain('The user declined');
   expect(session.dialogs).toHaveLength(1);
   expect(await session.bash({ command: 'true' })).not.toContain('Ran in the sandbox');
 

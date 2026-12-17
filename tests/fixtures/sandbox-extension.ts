@@ -107,12 +107,12 @@ export function start(
   // The current branch's custom entries, which Pi appends for the current
   // session, and its user messages.
   const entries: (
-    | { type: 'custom'; customType: string; data: unknown }
+    | { type: 'custom'; id: string; customType: string; data: unknown }
     | { type: 'message'; message: { role: 'user'; content: string } }
   )[] = [];
   sandbox({
     appendEntry: (customType: string, data: unknown) =>
-      entries.push({ type: 'custom', customType, data }),
+      entries.push({ type: 'custom', id: crypto.randomUUID(), customType, data }),
     registerFlag: () => {},
     registerTool: (tool: ToolDefinition) => tools.push(tool),
     getFlag: (name: string) => flags[name],
@@ -140,9 +140,10 @@ export function start(
       if (disposed) throw new Error('This extension ctx is stale');
       return value;
     };
+    let directory = cwd;
     const ctx = {
       get cwd() {
-        return live(cwd);
+        return live(directory);
       },
       get sessionManager() {
         return live(sessionManager);
@@ -160,6 +161,7 @@ export function start(
     const call = (event: string, payload: unknown) => handlers.get(event)?.(payload, ctx);
     return {
       sessionId,
+      changeDirectory: (path: string) => (directory = path),
       notices,
       dialogs,
       user,
@@ -185,9 +187,9 @@ export function start(
       },
       another: (id?: string) => session(id),
       // The output of the registered bash tool, or the error it reports to the model.
-      bash: async (params: Record<string, unknown>, signal?: AbortSignal) => {
+      bash: async (params: Record<string, unknown>, signal?: AbortSignal, id = 'fixture') => {
         try {
-          const result = await tools[0]!.execute('fixture', params, signal, undefined, ctx);
+          const result = await tools[0]!.execute(id, params, signal, undefined, ctx);
           return result.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
         } catch (error) {
           return `error: ${error instanceof Error ? error.message : error}`;
