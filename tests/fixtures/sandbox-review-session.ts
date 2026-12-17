@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentDir, prepare, start } from './sandbox-extension';
 
@@ -12,14 +12,11 @@ export function prepareReview() {
   rmSync(reviewLog, { force: true });
 }
 
-// The log is written once auto review answers, after the call returns.
-export async function logLines(count: number) {
-  for (let wait = 0; wait < 100; wait++) {
-    const lines = existsSync(reviewLog) ? readFileSync(reviewLog, 'utf8').trim().split('\n') : [];
-    if (lines.length >= count) return lines.map((line) => JSON.parse(line));
-    await Bun.sleep(10);
-  }
-  throw new Error(`${reviewLog} did not reach ${count} lines`);
+export function logLines() {
+  return readFileSync(reviewLog, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
 }
 
 export async function reviewSession() {

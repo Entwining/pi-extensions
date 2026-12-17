@@ -10,7 +10,7 @@ type ReviewOptions = NonNullable<
 // request is aborted instead, and the requests it received.
 export function reviewModel() {
   const reviewer = {
-    reply: '{"reason": "r", "verdict": "allow"}' as string | Error,
+    reply: '{"reason": "r", "verdict": "review"}' as string | Error,
     waits: undefined as Promise<unknown> | undefined,
     holds: false,
     requests: [] as { model: unknown; context: Context; options: ReviewOptions }[],

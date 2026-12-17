@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { cleanup, configPath, outside, start } from '../tests/fixtures/sandbox-extension';
@@ -27,9 +27,8 @@ test('auto review sees only the user’s typed words and decisions, in order', a
   const marker = join(outside, 'ran');
   const command = `touch '${marker}'`;
 
-  // The user answers first, so the allow comes too late and the declined command does not run.
   expect(await session.bash({ command, unsandboxed: true, justification })).toContain(
-    'was not approved',
+    'The user declined',
   );
   expect(existsSync(marker)).toBe(false);
   expect(session.dialogs).toHaveLength(1);
@@ -43,23 +42,19 @@ test('auto review sees only the user’s typed words and decisions, in order', a
     'outside the operating-system sandbox',
   );
   expect(session.reviewer.requests[0]?.options?.reasoning).toBe('high');
-  expect(await logLines(1)).toEqual([
-    expect.objectContaining({
-      session: session.sessionId,
-      toolCallId: 'fixture',
-      model: 'test/reviewer',
-      verdict: 'allow',
-      answer: 'declined',
-      ms: expect.any(Number),
-    }),
-  ]);
+  expect(logLines()[0]).toMatchObject({ decision: 'reject', source: 'user' });
 
   session.reviewer.reply = '{"reason": "declined before", "verdict": "review"}';
   session.user.approves = true;
   await session.bash({ command, unsandboxed: true, justification });
   expect(existsSync(marker)).toBe(true);
-  expect((await logLines(2))[1]).toEqual(
-    expect.objectContaining({ verdict: 'review', reason: 'declined before', answer: 'approved' }),
+  expect(logLines()[1]).toEqual(
+    expect.objectContaining({
+      verdict: 'review',
+      reason: 'declined before',
+      decision: 'accept',
+      source: 'user',
+    }),
   );
   await session.stop();
 });
@@ -112,100 +107,91 @@ test('typed input counts once a user message delivers it, where it was typed', a
   await session.stop();
 });
 
-test('a review that fails before the user answers closes the dialog and refuses the command', async () => {
+test('review failure refuses without a dialog or a fabricated verdict', async () => {
   const session = await reviewSession();
   session.reviewer.reply = new Error('provider unavailable');
-  // The user never answers.
-  session.user.answers = new Promise(() => {});
-  session.user.approves = true;
-  expect(await session.bash(echo)).toContain(
-    'Auto review reached no verdict on running this command outside the sandbox (error: provider unavailable), so it did not run.',
+  expect(await session.bash(echo)).toMatch(
+    /provider unavailable.*Retry once if the failure may be temporary.*continue inside the sandbox or tell the user that auto review is failing/,
   );
-  expect(session.dialogs).toHaveLength(1);
-  expect(session.notices).toEqual([expect.stringContaining('instead of waiting for your answer')]);
-  expect(await logLines(1)).toEqual([
-    expect.objectContaining({
-      verdict: 'review',
-      failure: 'error: provider unavailable',
-      answer: 'refused',
-    }),
-  ]);
-  // A refusal is not the user's, so auto review does not read it as a declined command.
-  expect(session.entries.filter((entry) => entry.type === 'custom')).toEqual([]);
+  expect(session.dialogs).toEqual([]);
+  const [line] = logLines();
+  expect(line).toMatchObject({
+    error: 'error: provider unavailable',
+    decision: 'reject',
+    source: 'auto_review',
+  });
+  expect(line.verdict).toBeUndefined();
+  expect(line.reason).toBeUndefined();
+  expect(session.entries).toEqual([]);
   await session.stop();
 });
 
-test('logs how long the review took, not how long the user took to answer', async () => {
+test('separates review latency from time spent waiting for the user', async () => {
   const session = await reviewSession();
-  session.reviewer.reply = '{"reason": "r", "verdict": "review"}';
-  session.user.answers = Bun.sleep(300);
+  session.user.answers = Bun.sleep(150);
   session.user.approves = true;
   await session.bash(echo);
-  expect((await logLines(1))[0].ms).toBeLessThan(300);
+  const [line] = logLines();
+  expect(line.dialogDurationMs).toBeGreaterThan(100);
+  expect(line.reviewDurationMs).toBeLessThan(line.dialogDurationMs);
   await session.stop();
 });
 
-test('only the user’s answer counts as a decision', async () => {
+test('a cancelled call and a broken dialog do not count as a user decision', async () => {
   const session = await reviewSession();
-  // An aborted call's dialog closes before the user can answer, so it is not reviewed.
-  expect(await session.bash(echo, AbortSignal.abort())).toContain('was not approved');
+  expect(await session.bash(echo, AbortSignal.abort())).toContain('Wait for the user to resume');
   expect(session.reviewer.requests).toEqual([]);
-
   session.user.dialogFails = true;
-  expect(await session.bash(echo)).toContain('The dialog failed.');
-  expect(await logLines(1)).toEqual([expect.objectContaining({ answer: 'failed' })]);
-  session.user.dialogFails = false;
-  await session.bash(echo);
-  expect(reviewedDocument(session, 1).history).toEqual([]);
+  expect(await session.bash(echo)).toMatch(/dialog failed.*Ask the user/);
+  expect(logLines()[0]).toMatchObject({ decision: 'reject', source: 'dialog_error' });
+  expect(session.entries).toEqual([]);
   await session.stop();
 });
 
 test.each(['stop', 'dispose'] as const)(
-  'a session’s %s logs its own unfinished reviews at once',
+  'a session’s %s cancels only its own review and logs it synchronously',
   async (end) => {
     const session = await reviewSession();
     session.reviewer.holds = true;
-    session.user.approves = true;
-    expect(await session.bash(echo)).toBe('ran\n');
+    const result = session.bash(echo);
+    while (!session.reviewer.requests.length) await Bun.sleep(1);
     const other = session.another();
     await other.started;
     await other.stop();
     expect(existsSync(reviewLog)).toBe(false);
-    // An SDK host can dispose a session without a shutdown event.
     if (end === 'stop') await session.stop();
     else session.dispose();
-    expect(await logLines(1)).toEqual([
-      expect.objectContaining({ answer: 'approved', verdict: 'review', failure: 'session ended' }),
+    expect(logLines()).toEqual([
+      expect.objectContaining({
+        decision: 'cancelled',
+        source: 'session_end',
+        reviewDurationMs: expect.any(Number),
+      }),
     ]);
+    expect(await result).toContain('Pi cancelled');
+    expect(logLines()).toHaveLength(1);
   },
 );
 
-test.each([
-  { review: 'still running', logged: { verdict: 'review', failure: 'session ended' } },
-  { review: 'answered', logged: { verdict: 'review', reason: 'question for the user' } },
-])(
-  'a session disposed while the dialog is open logs its review at once, $review',
-  async ({ review, logged }) => {
-    const session = await reviewSession();
-    session.reviewer.holds = review === 'still running';
-    session.reviewer.reply = '{"reason": "question for the user", "verdict": "review"}';
-    session.user.answers = new Promise(() => {});
-    const call = new AbortController();
-    const result = session.bash(echo, call.signal);
-    while (session.reviewer.requests.length === 0) await Bun.sleep(1);
-    await Bun.sleep(5);
-    session.dispose();
-    const read = () => readFileSync(reviewLog, 'utf8').trim().split('\n');
-    expect(read().map((line) => JSON.parse(line))).toEqual([
-      expect.objectContaining({ answer: 'aborted', ...logged }),
-    ]);
-    // Pi aborts the session's calls, which closes the dialog.
-    call.abort();
-    expect(await result).toContain('was not approved');
-    await Bun.sleep(20);
-    expect(read()).toHaveLength(1);
-  },
-);
+test('aborting a dialog preserves the verdict without recording a decline', async () => {
+  const session = await reviewSession();
+  session.user.answers = new Promise(() => {});
+  const call = new AbortController();
+  const result = session.bash(echo, call.signal);
+  while (!session.dialogs.length) await Bun.sleep(1);
+  call.abort();
+  expect(await result).toContain('Pi cancelled');
+  expect(logLines()).toEqual([
+    expect.objectContaining({
+      decision: 'cancelled',
+      source: 'aborted',
+      verdict: 'review',
+      dialogDurationMs: expect.any(Number),
+    }),
+  ]);
+  expect(session.entries).toEqual([]);
+  await session.stop();
+});
 
 test('asks the user alone when the sandbox does not run', async () => {
   rmSync(configPath);
@@ -215,8 +201,15 @@ test('asks the user alone when the sandbox does not run', async () => {
   session.user.approves = true;
   expect(await session.bash(echo)).toBe('ran\n');
   expect(session.dialogs).toHaveLength(1);
+  expect(session.dialogs[0]).toContain('The sandbox is unavailable');
+  expect(session.dialogs[0]).not.toContain('Auto review:');
   expect(session.reviewer.requests).toEqual([]);
-  expect(existsSync(reviewLog)).toBe(false);
+  expect(logLines()[0]).toMatchObject({
+    source: 'user',
+    decision: 'accept',
+    dialogDurationMs: expect.any(Number),
+  });
+  expect(logLines()[0].reviewDurationMs).toBeUndefined();
   expect(session.entries.filter((entry) => entry.type === 'custom')).toEqual([]);
   expect(session.notices.join('\n')).toContain('Cannot read');
   await session.stop();

@@ -65,7 +65,7 @@ export function keptMessages(texts: readonly string[]): (string | undefined)[] {
   return [first, ...Array<undefined>(rest.length - newest.length).fill(undefined), ...newest];
 }
 
-type Turn = { kind: 'user' | 'declined'; text: string; delivered?: boolean };
+type Turn = { id: string; kind: 'user' | 'declined'; text: string; delivered?: boolean };
 
 const text = (entry: CustomEntry) =>
   typeof entry.data === 'object' && entry.data !== null && 'text' in entry.data
@@ -86,7 +86,7 @@ const messageText = (content: string | readonly { type: string; text?: string }[
 // input waiting. Input typed before the delivered
 // one is dropped, such as input that a handler handled or that a fork or
 // rewind returned to the editor.
-function history(branch: readonly SessionEntry[]) {
+function turnsOnBranch(branch: readonly SessionEntry[]) {
   const turns: Turn[] = [];
   let waiting: Turn[] = [];
   for (const entry of branch) {
@@ -100,13 +100,24 @@ function history(branch: readonly SessionEntry[]) {
         waiting = waiting.slice(waiting.indexOf(turn) + 1);
       }
     } else if (entry.type === 'custom' && entry.customType === USER_MESSAGE) {
-      const turn: Turn = { kind: 'user', text: text(entry) };
+      const turn: Turn = { id: entry.id, kind: 'user', text: text(entry) };
       turns.push(turn);
       waiting.push(turn);
     } else if (entry.type === 'custom' && entry.customType === DECLINED_COMMAND) {
-      turns.push({ kind: 'declined', text: text(entry) });
+      turns.push({ id: entry.id, kind: 'declined', text: text(entry) });
     }
   }
+  return turns.filter((turn) => turn.delivered || turn.kind === 'declined');
+}
+
+// Queued input can arrive after the input handler cleared the cache. A rewind
+// can also change which inputs and declines the reviewer sees.
+export function reviewScope(branch: readonly SessionEntry[]) {
+  return JSON.stringify(turnsOnBranch(branch).map((turn) => turn.id));
+}
+
+function history(branch: readonly SessionEntry[]) {
+  const turns = turnsOnBranch(branch);
   const users = turns.filter((turn) => turn.delivered);
   const kept = keptMessages(users.map((turn) => turn.text));
   const clipped = new Map(users.map((turn, index) => [turn, kept[index]]));
@@ -114,7 +125,6 @@ function history(branch: readonly SessionEntry[]) {
   const items: object[] = [];
   let leftOut = 0;
   for (const turn of turns) {
-    if (turn.kind === 'user' && !turn.delivered) continue;
     if (turn.kind === 'declined') {
       if (declined.has(turn)) items.push({ declined: clip(turn.text, DECLINED_CHARS) });
       continue;
