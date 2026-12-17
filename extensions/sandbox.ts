@@ -19,6 +19,7 @@ import {
 import { isExcluded, noteExclusion } from '../lib/sandbox-exclusion';
 import { removeTree } from '../lib/sandbox-paths';
 import { quote, runBash, runInSandbox, startSandbox, type Sandbox } from '../lib/sandbox-session';
+import { startupFailure } from '../lib/sandbox-startup';
 import { expandPath, writeToolBlock } from '../lib/sandbox-write-policy';
 import { guard } from './agent-guard';
 
@@ -230,7 +231,7 @@ export default function sandbox(pi: ExtensionAPI) {
       forget();
       if (holds) release();
       approval.stopRecording(owner);
-      failures.set(owner, error instanceof Error ? error.message : String(error));
+      failures.set(owner, await startupFailure(ctx.mode, error));
       ctx.ui.notify(unavailable(owner), 'error');
       ctx.ui.setStatus('sandbox', 'sandbox unavailable: commands blocked');
     }

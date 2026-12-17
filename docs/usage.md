@@ -50,7 +50,9 @@ Extensions that Pi loads from another writable path, such as a local package ins
 
 `write` and `edit` run in Pi's process, so the extension checks their target, after following symbolic links, against the same allow and deny lists before the call runs, including Seatbelt's refusal to create the ancestors of a protected path. Where that check cannot reproduce Seatbelt exactly it denies. Reads by Pi's own tools are not restricted.
 
-If the file is missing or invalid, or the sandbox cannot start, `bash`, `!` commands, `write`, and `edit` fail with the reason instead of running unsandboxed; only a `bash` call you approve to run outside the sandbox still runs. Seatbelt cannot be nested on macOS, so starting Pi from a command that already runs inside Seatbelt, such as another agent's sandboxed shell, blocks commands in the same way; `--no-sandbox` then leaves them to the outer sandbox.
+If the sandbox cannot start, including when the policy file is missing or invalid, `pi -p` and `pi --mode json` print the reason to stderr and exit with status 1 before the first model turn. Check Pi's exit status even if the JSON stream already has a session header. Interactive and RPC sessions stay open but block `bash`, `!` commands, `write`, and `edit`. You can still approve an individual `bash` call outside the sandbox.
+
+macOS cannot nest Seatbelt sandboxes. If another agent runs its shell inside Seatbelt, launch Pi from a separate terminal pane or an approved command outside that sandbox. To rely on the outer sandbox alone, use `pi --no-sandbox -p "prompt"` inside it.
 
 ### Excluded commands
 

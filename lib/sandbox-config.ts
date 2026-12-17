@@ -16,7 +16,7 @@ export async function readPolicy(configPath: string) {
   if (!parsed.success) throw new Error(`${configPath} is invalid: ${parsed.error.message}`);
   if (parsed.data.filesystem.disabled) {
     throw new Error(
-      `${configPath} sets filesystem.disabled, which would let commands rewrite the policy itself. Start Pi with --no-sandbox to run commands without the sandbox.`,
+      `${configPath} sets filesystem.disabled, which would let commands rewrite the policy itself.`,
     );
   }
   // This package's own setting, which Sandbox Runtime's schema drops.

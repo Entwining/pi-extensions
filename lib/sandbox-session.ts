@@ -136,11 +136,7 @@ export async function startSandbox(session: Start): Promise<Sandbox> {
       timeout: 30,
     });
     if (probe.exitCode !== 0) {
-      throw new Error(
-        output.includes('sandbox_apply: Operation not permitted')
-          ? 'Pi runs inside another OS sandbox, which does not allow a nested one (sandbox_apply: Operation not permitted). With --no-sandbox, commands rely on that outer sandbox alone.'
-          : `The sandbox self-test exited with code ${probe.exitCode}: ${output.trim()}`,
-      );
+      throw new Error(`The sandbox self-test exited with code ${probe.exitCode}: ${output.trim()}`);
     }
     return sandbox;
   } catch (error) {
