@@ -1,14 +1,26 @@
 # Development
 
-Use the Bun version declared in `package.json`:
+## Run the checks
+
+Use the Bun version in [`package.json`](../package.json), with Node.js and Git on your `PATH`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run check
 ```
 
-`check` runs formatting, lint, strict TypeScript, and tests. Tests use synthetic inputs; those that load the package through Pi or run semantic-release do so in an isolated home, without your settings, credentials, or model requests. Agent Guard's rule tests belong to [its own repository](https://github.com/Entwining/agent-guard).
+`check` runs formatting checks, lint, strict TypeScript, and tests. The [loading test](../tests/fixtures/resource-loader.ts) exercises Pi's package filters, extension order, and native footer in isolation. The [release test](../tests/fixtures/release.mjs) runs semantic-release against a local Git remote in dry-run mode. Neither needs a live model or release credentials.
 
-Try a local checkout with [`pi -e .`](https://pi.dev/docs/latest/packages#install-and-manage-packages). Disable the installed copy first so the same extensions are not registered twice.
+CI also checks whether npm can resolve the package's dependencies. If that step fails after an update, reproduce the [npm dry run](../.github/workflows/check.yml) with only `package.json` in a temporary directory. npm resolves even the development dependencies it omits from disk.
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). After checks pass on `main`, [semantic-release](https://github.com/semantic-release/semantic-release) publishes the next `0.0.x` tag and its release notes: fixes, features, and breaking changes all release a patch until `1.0.0`, while documentation and maintenance commits do not release. To retry an interrupted release, run the [Check workflow](../.github/workflows/check.yml) manually on `main`. [AGENTS.md](../AGENTS.md) records the runtime, test, release, and dependency constraints to preserve when changing the package.
+## Try a local checkout
+
+Disable the installed copy in `pi config` first to avoid registering the same extensions twice. From the checkout, run `pi -e .` to try the package or `pi -e ./extensions/session-id-footer.ts` to try one extension on its own.
+
+For a [real sandbox check](../AGENTS.md#sandbox), start Pi in a disposable project with `pi -e /path/to/checkout` and a [sandbox policy](setup.md#sandbox-policy). The sandbox protects the package directory, so a write in the checkout can fail even when a write in an ordinary project would succeed. For a write check, compare creating `notes.txt` with creating `.pi/notes.txt` through `bash` and through `write`.
+
+## Release
+
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). After checks pass on `main`, [semantic-release](../.releaserc.json) publishes the next `0.0.x` Git tag and GitHub release notes for a `fix`, `perf`, `feat`, or breaking change. Ordinary `docs` and `chore` commits do not trigger a release. A breaking change such as `docs!: change the configuration contract` still does.
+
+If a release stops, check whether the tag reached GitHub. Before the tag is pushed, you can retry by running the [Check workflow](../.github/workflows/check.yml) manually on `main`. Once the tag is there, semantic-release uses it as the starting point for the next release. Check the corresponding GitHub release separately if publication failed after the push.

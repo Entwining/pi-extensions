@@ -182,9 +182,8 @@ export default function sandbox(pi: ExtensionAPI) {
       if (active && active.owner !== owner) {
         throw new Error('Another Pi session in this process already runs the sandbox.');
       }
-      // Pi's RPC mode starts each replacement session (new, resumed, forked, or
-      // cloned) twice without a shutdown in between, and Sandbox Runtime ignores
-      // another initialize until reset, so a running sandbox is stopped first.
+      // Sandbox Runtime ignores another initialize until reset, so stop any
+      // sandbox this owner still runs before starting it again.
       await stop();
       settings = pi.getSettings();
       shellPath = settings.shellPath && expandPath(settings.shellPath);
