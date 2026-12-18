@@ -24,7 +24,14 @@ export function isExcluded(command: string, excluded: readonly string[][]) {
   );
 }
 
-// Tells the model why a call that names an excluded command ran in the
+// Look for plain words at the start of a command, including after a shell
+// separator. This hint need not parse the shell and never grants an exclusion.
+const commandHead = new RegExp(
+  String.raw`(?:^|[;&|\n])[ \t]*(${word}(?: +${word})*)(?=$|[ \t\n;&|<>])`,
+  'g',
+);
+
+// Tells the model why a call that invokes an excluded command ran in the
 // sandbox, whose denial would otherwise look like the command's own failure.
 // One line, so the command's output and exit code stay in Pi's collapsed view.
 export function noteExclusion<Result extends { content: { type: string }[] }>(
@@ -32,7 +39,10 @@ export function noteExclusion<Result extends { content: { type: string }[] }>(
   excluded: readonly string[][] = [],
   result: Result,
 ) {
-  const named = excluded.map((entry) => entry.join(' ')).filter((entry) => command.includes(entry));
+  const heads = Array.from(command.matchAll(commandHead), (match) => plainWords(match[1]!));
+  const named = excluded
+    .filter((entry) => heads.some((args) => entry.every((w, i) => args?.[i] === w)))
+    .map((entry) => entry.join(' '));
   if (!named.length) return result;
   const text = `Ran in the sandbox: ${named.map((entry) => `\`${entry}\``).join(', ')} runs outside it only as the whole call, with plain arguments.`;
   return { ...result, content: [...result.content, { type: 'text', text }] };

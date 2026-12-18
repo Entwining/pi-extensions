@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
@@ -40,6 +41,7 @@ test('waits for review before asking and runs an allow silently', async () => {
       provider: 'test',
       thinkingLevel: 'high',
       policy: expect.any(String),
+      policySha256: hash('sha256', session.reviewer.requests[0]?.context.systemPrompt ?? ''),
       shellCommandPrefix: 'export PREFIXED=1',
       verdict: 'allow',
       reason: 'Tests are in scope.',

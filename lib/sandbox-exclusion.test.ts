@@ -52,10 +52,24 @@ test.each([
   expect(isExcluded(command, excluded)).toBe(false);
 });
 
-test('adds one line to a sandboxed call that names an entry', () => {
+test.each([
+  'echo tool',
+  'tool-helper --check',
+  'cat ~/.tool/config',
+  'echo ready # tool status',
+  'slackcli auth login-auto-x',
+])('omits the exclusion note for %j', (command) => {
+  const result = { content: [] };
+  expect(noteExclusion(command, [['tool'], ...excluded], result)).toBe(result);
+});
+
+test.each([
+  'slackcli auth login-auto 2>&1',
+  'cd /tmp && slackcli auth login-auto|tail',
+  `'slackcli'  "auth" login-auto "$HOME"`,
+])('adds one line when %j invokes an excluded command in the sandbox', (command) => {
   const result = { content: [{ type: 'text', text: 'out\n\nCommand exited with code 1' }] };
-  expect(noteExclusion('ls', excluded, result)).toBe(result);
-  expect(noteExclusion('slackcli auth login-auto 2>&1', excluded, result).content).toEqual([
+  expect(noteExclusion(command, excluded, result).content).toEqual([
     ...result.content,
     {
       type: 'text',

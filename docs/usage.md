@@ -97,7 +97,7 @@ The match covers the whole call after Pi's configured `shellCommandPrefix`. The 
 
 For this example, `demo preview --title="Page one"` matches. Neither `demo --verbose preview` nor `MODE=1 demo preview` starts with the required words. In `demo preview | tail`, the whole pipeline stays sandboxed by default. A model can still request approval for the whole pipeline.
 
-If the sandboxed `bash` tool returns a result and the command contains the entry's words joined by single spaces, Pi adds a line explaining why the exclusion did not apply.
+If the sandboxed `bash` tool returns a result and the command starts with an entry's words, at its beginning or after `;`, `&`, `|`, or a newline, Pi adds a line explaining why the exclusion did not apply. A mention elsewhere, such as in an argument, a comment, or a path, adds no line.
 
 ### Run one command outside the sandbox
 
@@ -141,10 +141,10 @@ The reviewer gets the latest 20 declines, the first message, and the newest mess
 
 #### Decision log
 
-Pi logs each approval request in `extensions/sandbox-review.jsonl` in the [agent directory](setup.md#sandbox-policy), protected from sandboxed writes. A log write failure goes to stderr without changing the decision. Calls refused for lack of justification or aborted before approval begins produce no entry. Join `sessionId` and `toolCallId` to the transcript for the command and justification.
+Pi logs each approval request in `extensions/sandbox-review.jsonl` in the [agent directory](setup.md#sandbox-policy), protected from sandboxed writes. A log write failure goes to stderr without changing the decision. Calls refused for lack of justification or aborted before approval begins produce no entry. Join `sessionId` and `toolCallId` to the transcript for the command and justification. A codemode script's `bash` call appears in its tool result's `nestedCalls.calls` rather than among the assistant's tool calls. Pi records no arguments for a nested call over 8 KiB or once a script's calls exceed 32 KiB, and no calls after the first 256.
 
 - `timestamp` marks the request start. `decision` records permission (`accept`, `reject`, or `cancelled`). Check the tool result for the command's exit status. `source` identifies who decided or what prevented approval.
-- A fresh review records `reviewDurationMs`, `policy`, `thinkingLevel`, any `shellCommandPrefix`, and the `provider` and `modelId` if a model is selected. A verdict adds `verdict` and `reason`. A failed review adds `error`. A reused allow points to the original tool call with `reusedFrom` and makes no model request.
+- A fresh review records `reviewDurationMs`, `policy` (the preallow revision the policy was adapted from), `policySha256` (the digest of the instructions sent), `thinkingLevel`, any `shellCommandPrefix`, and the `provider` and `modelId` if a model is selected. A verdict adds `verdict` and `reason`. A failed review adds `error`. A reused allow points to the original tool call with `reusedFrom` and makes no model request.
 - Count dialog attempts by the presence of `dialogDurationMs`. Use only entries with `source: "user"` to measure response times.
 
 ### RPC and SDK sessions

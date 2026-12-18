@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { hash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { approveUnsandboxed } from './sandbox-dialog';
@@ -9,7 +10,7 @@ import {
   reviewScope,
   type Verdict,
 } from './sandbox-review';
-import { POLICY_SOURCE } from './sandbox-review-policy';
+import { POLICY_SOURCE, REVIEW_SYSTEM } from './sandbox-review-policy';
 import { Type } from 'typebox';
 
 export const escalationParameters = {
@@ -46,6 +47,9 @@ type Allows = { sessionId: string; scope: string; commands: Map<string, string> 
 
 const CANCELLED =
   'Pi cancelled this request before approval. The command did not run. Wait for the user to resume the task.';
+
+// Pi's instructions can change without a change to the upstream revision.
+const policySha256 = hash('sha256', REVIEW_SYSTEM);
 
 export function escalationApproval(
   pi: Pick<ExtensionAPI, 'appendEntry' | 'on'>,
@@ -127,6 +131,7 @@ export function escalationApproval(
             modelId: model?.id,
             thinkingLevel,
             policy: POLICY_SOURCE,
+            policySha256,
             shellCommandPrefix: prefix || undefined,
             reviewDurationMs: reviewDurationMs ?? Math.round(now - reviewStarted),
             ...(review?.failure ? { error: review.failure } : review),
