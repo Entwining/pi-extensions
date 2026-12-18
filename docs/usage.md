@@ -2,98 +2,157 @@
 
 ## Inline skill invocation
 
-`inline-skill-invocation.ts` completes and highlights `/skill-name` mentions inside interactive prompts. The first skill mentioned outside code is invoked through Pi's native [`/skill:name` command](https://pi.dev/docs/latest/skills#understand-how-skills-load). Other mentions are named to the model, which decides whether they request a skill. Existing leading Pi commands stay in place.
+In the interactive editor, type part of a skill name after a slash, as in `Please /rev`. The editor offers completions and highlights known skills. A mention can start the prompt or follow whitespace or CJK punctuation. A slash in a path such as `src/review` does not count.
 
-The extension replaces Pi's editor. Other extensions replacing the same component can affect its composition.
+If the prompt starts with a Pi command, `inline-skill-invocation.ts` leaves it in place. Otherwise, it invokes the first visible mention outside Markdown code through Pi's [`/skill:name` command](https://pi.dev/docs/latest/skills#understand-how-skills-load). Pi expands only one skill per message. The extension tells the model about the other mentions, including those inside collapsed pastes. The model decides whether you asked to use those skills.
+
+The extension wraps Pi's editor. Another extension that replaces it can affect highlighting and completion.
 
 ## Quote selection
 
-In fullscreen Pi, select text with the mouse and press Alt+Shift+Q to append a Markdown quote. The cursor moves below it for your reply.
+In fullscreen Pi, select text with the mouse and press Alt+Shift+Q. `quote-selection.ts` appends a Markdown quote to the end of your draft, keeps existing pastes collapsed, and places the cursor below the quote. If Pi cannot supply a selection, you get a warning and the draft stays as it was.
 
 ## Session footer
 
-`session-id-footer.ts` inserts the session ID below the working directory. It retains Pi's footer statistics and extension statuses.
-
-The extension replaces Pi's footer. Other extensions replacing the same component can affect its composition.
-
-## Agent Guard
-
-`agent-guard.ts` translates Pi shell, file, and search tool calls into Agent Guard events. It runs `/opt/homebrew/bin/agent-guard`. A call is blocked when the guard rejects it or cannot complete its check.
-
-Agent Guard owns the rules and the [reason markers](https://github.com/Entwining/agent-guard/blob/main/docs/setup.md#reason-markers) in each block. This extension owns the Pi adapter. It requires Apple Silicon macOS and Agent Guard [installed through Homebrew](https://github.com/Entwining/agent-guard/blob/main/docs/setup.md#install).
-
-Without Agent Guard, every guarded tool call is blocked. If you do not use it, [disable the extension with `pi config` or a package filter](setup.md#install).
-
-## OS sandbox
-
-`sandbox.ts` runs the `bash` tool and `!`/`!!` commands inside an OS sandbox built with [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) (Seatbelt, so macOS only), and blocks `write` and `edit` calls outside the same write policy. It also blocks Pi's `powershell` tool, which runs commands through an executor it cannot wrap. Pi and its extensions stay outside the sandbox.
-
-`sandbox.ts` is on in every mode. The only way to turn it off for a session is to start Pi with `--no-sandbox`; no tool or command in the session changes it, and a command runs outside it only when [the policy excludes it](#excluded-commands), or, for a single `bash` call, [after you approve that command or auto review allows it](#run-one-command-outside-the-sandbox). Project settings and extensions from a trusted project carry the same authority as your own: a project can filter this package's extensions or register its own `bash` tool, so the sandbox protects only sessions whose project configuration you trust. Within a session, it keeps commands from writing the paths that would change that configuration on a later start. Pi's argument parser takes the next word after an extension flag as its value, so put `--no-sandbox` before other options, not directly before the prompt. Pi turns a boolean extension flag on whenever it appears, even as `--no-sandbox=false`, so a launcher that keeps the sandbox on must leave the flag out.
-
-The policy is read each time a session's sandbox starts (in RPC mode, twice for each new, resumed, forked, or cloned session) from `extensions/sandbox.json` in Pi's agent directory (`~/.pi/agent/extensions/sandbox.json`, or under `PI_CODING_AGENT_DIR`). An SDK host that passes another `agentDir` to `createAgentSession` still gets the policy and protections of that process-wide directory, because Pi does not tell extensions the session's own. Sandbox Runtime keeps one policy per process, so while one session in a host runs the sandbox, commands in another session of the same process are blocked, including a session that shares its resource loader or was opened from the same session file. A session releases the sandbox when it shuts down or is disposed, also while its sandbox is still starting. `--no-sandbox` applies to each session as it starts. Pi's own modes run one session at a time and finish its shutdown before the next one starts, provided an RPC client waits for one session switch to reply before sending the next; overlapping switches can leave the later sessions' commands blocked; a host that runs several sessions at once in one process meets these limits: sessions that share a resource loader use the shell settings and `--no-sandbox` value read by the latest start, two live sessions that share a session manager count as one, a session the host moves to another ID with `newSession()` keeps the sandbox after it is disposed, and a dispose without a shutdown while a sandbox starts blocks a session that starts on another loader before the stop finishes. The file holds [Sandbox Runtime settings](https://github.com/anthropics/sandbox-runtime#configuration), validated with the schema of the pinned `@anthropic-ai/sandbox-runtime` version, and this package's optional [`excludedCommands`](#excluded-commands). `network.allowedDomains`, `network.deniedDomains`, `filesystem.denyRead`, `filesystem.allowWrite`, and `filesystem.denyWrite` are required; an empty `allowedDomains` lets no domain through the proxy, while settings such as `network.allowLocalBinding` and `network.allowUnixSockets` still open local connections, and an empty `allowWrite` leaves only the paths below and Sandbox Runtime's defaults writable: `/tmp/claude`, plus `~/.npm/_logs` and `~/.claude/debug` unless `filesystem.denyRead` covers them and no `filesystem.allowRead` entry reopens them. `filesystem.disabled` is refused, because it would let commands rewrite the policy itself. Optional settings such as `network.allowUnixSockets` keep Sandbox Runtime's defaults when absent. Use absolute or `~` paths.
-
-For each session the extension adds:
-
-- write access to the session's working directory, after following symbolic links, and to a private temporary directory in `/tmp`, short enough for Unix socket paths inside it, which `TMPDIR` names inside commands and where commands may also bind and connect to Unix sockets;
-- `NODE_USE_ENV_PROXY=1` inside commands, so that Node's `fetch` uses the proxy through which Sandbox Runtime allows network access;
-- when the working directory is in a linked Git worktree, write access to the repository's Git directory, which the worktree shares with the main checkout, so commands such as `git commit` can update its refs and index; its `hooks` stay denied, and its `config` unless `filesystem.allowGitConfig` is set, as Sandbox Runtime treats a working directory's own `.git`. In either Git directory, other state that Git acts on later, such as a rebase todo, submodule Git directories, or included configuration files, is not protected;
-- write denies, each as spelled and after following symbolic links, for Pi's agent directory and the project's `.pi` directory with the targets of the symbolic links directly inside them, the policy file, this package's directory, the Agent Guard program, and every directory on Pi's `PATH`;
-- write denies for the `.pi` directory at the top of every writable directory (the working directory, the private temporary directory, a linked worktree's Git directory above, each `filesystem.allowWrite` entry, and Sandbox Runtime's defaults) and directly inside each of their subdirectories (`<dir>/.pi` and `<dir>/*/.pi`); when such a directory lies inside a project's `.pi`, the whole `.pi` is denied instead; and for Sandbox Runtime's built-in denies (Git hooks and config, shell startup files, editor settings) in the working directory.
-
-Pi usually starts at those depths: in the working directory, a repository directly inside it, or a checkout directly inside a writable directory. A deeper `.pi` stays writable so commands can install and remove dependency trees whose packages ship one, such as `node_modules/<package>/.pi`. Seatbelt checks only the two paths a rename names, so a command can create a `.pi` deeper down and rename its parent into a protected depth; only the `.pi` at the top of a directory that exists when the session starts and is named without glob characters, such as the working directory, holds against that. If you start Pi anywhere but such a top, for example in a package inside a monorepo or in a checkout under a writable directory, an earlier sandboxed command could have planted the `.pi` that Pi loads there once it trusts the project, which it does without asking when `defaultProjectTrust` is `always`.
-
-The wrapper that applies the sandbox runs in `/bin/sh`, which reads no startup files for a command, and starts Sandbox Runtime's `env` as `/usr/bin/env` rather than looking it up on `PATH`; the shell Pi is set to use, with its startup files, runs inside the sandbox.
-
-Pi and its extensions start programs from `PATH` outside the sandbox, so commands cannot install programs there, such as with `cargo install` or `npm install -g`. A relative or empty `PATH` entry names a directory in the working directory, which then becomes read-only as well. A program whose files live in a directory that `filesystem.allowWrite` keeps writable, such as a global npm package under a writable tool directory, can still be changed by commands, so keep the programs Pi and its extensions run out of writable directories.
-
-Extensions that Pi loads from another writable path, such as a local package inside the working directory or another project whose `.pi` is a symbolic link to a writable directory, are not protected.
-
-`write` and `edit` run in Pi's process, so the extension checks their target, after following symbolic links, against the same allow and deny lists before the call runs, including Seatbelt's refusal to create the ancestors of a protected path. Where that check cannot reproduce Seatbelt exactly it denies. Reads by Pi's own tools are not restricted.
-
-If the sandbox cannot start, including when the policy file is missing or invalid, `pi -p` and `pi --mode json` print the reason to stderr and exit with status 1 before the first model turn. Check Pi's exit status even if the JSON stream already has a session header. Interactive and RPC sessions stay open but block `bash`, `!` commands, `write`, and `edit`. You can still approve an individual `bash` call outside the sandbox.
-
-macOS cannot nest Seatbelt sandboxes. If another agent runs its shell inside Seatbelt, launch Pi from a separate terminal pane or an approved command outside that sandbox. To rely on the outer sandbox alone, use `pi --no-sandbox -p "prompt"` inside it.
-
-### Excluded commands
-
-`excludedCommands` in the policy file lists commands that run outside the sandbox without asking, for programs that cannot work inside it, such as one that starts a Chromium-family browser:
-
-```json
-"excludedCommands": ["slackcli auth login-auto"]
-```
-
-Each entry is a command of plain words, as defined below; any other value, such as `null` or an entry with a pipe, makes the policy invalid. A `bash` call or `!` command runs outside the sandbox only when the whole command, after the shell command prefix from your settings, is one matching command: its words, after quote removal, begin with an entry's words, and every word consists of letters, digits, and the characters `-_./:=,@%+`, or is quoted with `'` or `"` and holds only those characters, spaces, and `~`. `slackcli auth login-auto --headless --workspace-url "https://example.slack.com"` matches, while `slackcli auth login`, `slackcli --verbose auth login-auto`, and `FOO=1 slackcli auth login-auto` do not. Anything else keeps the call in the sandbox, including a pipe such as `| tail -5`, a redirect such as `2>&1`, another command, a newline or comment, a variable, a glob, a backslash, and a `~` or a leading `=` outside quotes, which the shell would expand. An excluded program runs with your full permissions and with whatever arguments the model gives it, so exclude only commands whose every argument you would allow.
-
-A matching command runs outside the sandbox as an approved command does: after your shell command prefix, in the shell Pi is set to use, with no approval and no auto review, also when the model requests to run it outside the sandbox. When a `bash` call that stays in the sandbox names an entry, its result ends with one line telling the model that the entry leaves the sandbox only as the whole call. Agent Guard and other `tool_call` handlers check a `bash` call first, as for every call; Pi does not pass `!` commands, which you type, through them. While the sandbox is unavailable, matching commands are blocked like the others.
-
-### Run one command outside the sandbox
-
-The model can request full permissions for a single `bash` call with `unsandboxed: true` and a `justification`. It should do this after the sandbox blocks a necessary command, or on the first call when the sandbox is certain to block it, as with a Chromium launch on macOS. An earlier attempt may have made partial changes before it failed. Agent Guard and other `tool_call` handlers still check every call. [Excluded commands](#excluded-commands) need no approval. The request has no effect with `--no-sandbox` and is unavailable for `!`, `write`, and `edit`.
-
-### Auto review
-
-While the sandbox runs, Pi reviews the request before asking you. An `allow` runs the command silently. If review fails or takes longer than 60 seconds, Pi refuses the command and tells the agent why.
-
-A `review` verdict opens a confirmation dialog with the reviewer's reason, the exact command including any shell command prefix, the working directory, and the agent's justification. Control and formatting characters appear as escapes. RPC clients receive a `confirm` request. After 60 seconds without an answer, or immediately in print and JSON modes without dialogs, Pi refuses the command and tells the agent to ask you in the conversation. Only an explicit decline counts against later requests. A reply you type can authorize a retry. If the sandbox is unavailable, only a dialog approval can let a command run.
-
-Within a running session, an `allow` covers requests for the identical command in the same directory until you type again. Editing files or changing the justification does not trigger another review, so the same command can run changed code. A change to the messages or declines the reviewer sees, including delivery of a queued message or a rewind that changes that history, also ends reuse. Your own approval applies to one call only.
-
-Auto review asks the session's current model, at the session's thinking level and through the session's provider, in a request of its own. The model applies a policy adapted from [preallow](https://github.com/Entwining/claude-marketplace/tree/main/plugins/preallow)'s: a command that serves your task and whose effects can be undone may run, while one that would leak information, goes beyond your task or against your instructions, or has an irreversible effect you did not explicitly ask for comes to you. It reads the messages you typed in the session and the commands you declined there, in the order they came, which this package keeps as entries on the session's current branch, then the working directory, the command as it will run, and the justification. Messages from an RPC client or an extension do not count as yours. Messages are recorded from the moment the session's sandbox starts, and no longer once it fails to start. A session from an earlier version of this package has them only for messages typed while its judge was on, so when you resume one, auto review does not see the others. A typed message counts, in the place you typed it, once Pi delivers it as a user message on the branch: the message with the same text, or, when a skill or extension rewrote the text, the only input still waiting. Input an extension handles, a message a fork or rewind returns to the editor, and input whose delivered message cannot be told apart do not count. Pi gives each input handler the text earlier extensions returned, so an extension that loads before `sandbox.ts` and rewrites input changes what auto review reads; this package loads `sandbox.ts` before `inline-skill-invocation.ts`. Files and piped input that Pi's command line adds to the first message count as typed, and so does a prompt that another agent passes on Pi's command line or pastes into its terminal. Requests made while the sandbox is not running or without a justification, and calls aborted before the request is made, are not reviewed.
-
-For each request that reaches review or needs a user decision, Pi appends a line to `extensions/sandbox-review.jsonl` in its agent directory, where sandboxed commands cannot write. Join `sessionId` and `toolCallId` to the transcript for the command and justification. `timestamp` marks the request start. `decision` records permission (`accept`, `reject`, or `cancelled`), not the command's exit status. `source` identifies who decided or what prevented approval. Count dialogs by the presence of `dialogDurationMs` and use `source: "user"` for response times.
-
-A fresh review records `provider`, `modelId`, `thinkingLevel`, `policy`, any `shellCommandPrefix`, and `reviewDurationMs`. A verdict includes `verdict` and `reason`. A failed review records `error` instead. A reused allow points to the original tool call with `reusedFrom` and costs no model request.
-
-In an SDK host that runs several sessions on one resource loader, Pi writes extension entries to the session that started last, so auto review's entries can land in another session. Pi records an SDK host's prompt as typed unless the host names another source. The review request does not pass through other extensions' `before_provider_headers` and `before_provider_request` handlers, so a route that depends on them does not apply to it.
-
-## Bash timeout
-
-`bash-timeout.ts` gives a `bash` call that sets no `timeout` one of 1800 seconds. Pi's `bash` tool otherwise waits without limit, and its commands have no terminal. A command that waits for input, such as an editor Git opens, or that never finishes then holds the turn until you end it. A timeout the model sets stays as it is, whether shorter or longer.
-
-Pi applies this timeout as it does one the model sets: the call fails as timed out, and the model decides what to do next. So that the model knows to set `timeout` on a command that needs longer, the extension states the default among the `bash` tool's rules in Pi's system prompt and again in the error of a call that timed out on the default, because a custom system prompt or codemode's `only` mode does not show the model that rule. A codemode script receives that error from its `bash` call, so the model sees it only as far as the script passes it on. `!` and `!!` commands are not affected.
+`session-id-footer.ts` inserts the session ID below the working directory and shortens it to fit narrow terminals. It keeps Pi's statistics and extension statuses. Another extension that replaces the footer can override it.
 
 ## DeepSeek reasoning
 
-`strip-reasoning-filler.ts` removes interjections and repeated standalone filler from replayed reasoning for DeepSeek models. It modifies the request copy and preserves the recorded transcript. The reasoning extension does nothing for other models.
+`strip-reasoning-filler.ts` works around repetition loops when Pi replays earlier reasoning. It applies only when the model ID contains `deepseek` and the provider sends text in `reasoning_details`. It removes interjections and keeps the first copy of standalone filler that appears at least three times across the request. It preserves fenced code and edits only the outgoing copy. The recorded transcript stays intact.
 
-The workaround depends on the provider's `reasoning_details` format. Disable or remove it when that workaround is no longer needed.
+## Bash timeout
+
+`bash-timeout.ts` gives a `bash` tool call 1800 seconds if it omits `timeout`. An explicit timeout stands, shorter or longer. The default covers Pi's own tool, the replacement in `sandbox.ts`, and calls from codemode scripts. It leaves `!` and `!!` commands alone.
+
+Without a timeout, a command waiting for input can hold the turn indefinitely because the tool has no terminal. Pi reports a timeout as an error and leaves any retry to the model. The extension states the default in the system prompt's `bash` guidelines and in the error when the default expires. A custom prompt or codemode's `only` mode can omit the guidelines. A codemode script receives the error and decides how much of it to pass on.
+
+## Agent Guard
+
+`agent-guard.ts` checks `bash`, `read`, `write`, `edit`, `grep`, `find`, and `ls` tool calls before they run. It checks `find` as a search of its root and `ls` as a read of its directory. Only a successful check lets the call proceed.
+
+When Agent Guard exits with status 2 and writes a reason to stderr, Pi shows that reason. Other failures, including a missing [executable](setup.md#install) or a five-second timeout, produce the [`guard_unavailable` marker](https://github.com/Entwining/agent-guard/blob/main/docs/setup.md#reason-markers).
+
+## OS sandbox
+
+By default, `sandbox.ts` starts a [Seatbelt sandbox](https://github.com/anthropics/sandbox-runtime) in every Pi mode. The [sandbox policy](setup.md#sandbox-policy) covers commands and file writes.
+
+| Call                                                          | What happens                                                                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Model's `bash` tool                                           | Runs in the sandbox unless the policy [excludes the command](#excluded-commands) or Pi approves an [escalation](#run-one-command-outside-the-sandbox). |
+| Your `!` and `!!` commands and an RPC client's `bash` command | Run in the sandbox unless excluded. These calls skip `tool_call` handlers, including Agent Guard, and cannot request escalation.                       |
+| `write` and `edit`                                            | Pi checks the target against the [write policy](#writable-and-protected-paths) before writing from its own process.                                    |
+| `powershell`                                                  | Blocked because it uses a separate executor.                                                                                                           |
+
+Pi and its extensions run outside Seatbelt. The sandbox leaves Pi's own read tools unrestricted. A trusted project can change which extensions load or supply its own `bash` tool. Only rely on the sandbox in projects whose settings and extensions you trust.
+
+### Startup failure
+
+If the policy is missing or invalid, the platform is unsupported, or the sandbox fails its self-test, Pi reports the cause.
+
+- `pi -p` and `pi --mode json` write the error to stderr and exit with status 1 before the first model turn. Check the exit status even if the JSON stream contains a session header.
+- Interactive and RPC sessions stay open. Pi blocks shell commands, `write`, and `edit`, even when a command matches an exclusion. You can still approve a single `bash` tool call in a [confirmation dialog](#run-one-command-outside-the-sandbox).
+
+macOS cannot nest Seatbelt sandboxes. If another agent runs Pi inside one, launch Pi from a separate terminal pane or an approved command outside that sandbox. To rely on the outer sandbox alone, run `pi --no-sandbox -p "prompt"` inside it.
+
+With the extension loaded, only the startup flag `--no-sandbox` switches off Seatbelt, the file write checks, and auto review for the session. Agent Guard still applies if enabled. Put the flag before another option because Pi can consume a following prompt as its value. Even `--no-sandbox=false` turns the sandbox off. Omit the flag to keep it on.
+
+### Writable and protected paths
+
+Sandboxed commands run in the shell Pi selects, with its startup files. The outer wrapper uses `/bin/sh` and `/usr/bin/env` so it reads no shell startup files and never looks up `env` on `PATH` before Seatbelt applies. Commands get `NODE_USE_ENV_PROXY=1` so Node's `fetch` can use the sandbox proxy.
+
+In addition to `filesystem.allowWrite`, the following paths are writable unless a deny applies.
+
+- The session's working directory, after following symbolic links.
+- A private `TMPDIR` under `/tmp`, short enough for Unix socket paths. Commands can bind and connect to sockets there.
+- In a linked Git worktree, the repository's shared Git directory, so Git can update the index and refs. The repository's worktree record must point back to this checkout.
+- Sandbox Runtime's defaults include `/tmp/claude`, `~/.npm/_logs`, and `~/.claude/debug`. A `filesystem.denyRead` rule covering either path under `~` removes it from the defaults unless `filesystem.allowRead` reopens it.
+
+Pi checks `write` and `edit` against the same allow and deny lists after following symbolic links. The check includes missing parents that `write` would create. Seatbelt also prevents creating ancestors of a protected path. Where the check cannot reproduce Seatbelt exactly, it denies the write.
+
+#### Programs and settings
+
+The extension protects Pi's agent directory and the project's `.pi`, including the targets of symbolic links directly inside them. It also protects the policy file, this package, the Agent Guard executable, and every directory on Pi's `PATH`. It denies writes at both the original and resolved paths. Sandbox Runtime also protects shell startup files and editor settings under the working directory.
+
+- An empty `PATH` entry makes the working directory read-only. Relative entries resolve against both Pi's and the session's working directories. Global installs such as `cargo install` can fail when they target these directories.
+- Keep the files behind these programs, intermediate symbolic links, and other extensions out of writable directories. A global npm package or local extension can remain writable even when its launcher or link is protected.
+- Git hooks stay protected in both the working tree's Git directory and a linked worktree's shared Git directory. `filesystem.allowGitConfig` lifts the default restriction on Git config there. Other state Git can act on later, such as a rebase todo, submodule Git directories, and included config files, has no such protection.
+
+#### Project directories
+
+For each directory listed in `filesystem.allowWrite` or added by the extension or Sandbox Runtime, the sandbox protects `<dir>/.pi` and `<dir>/*/.pi`. If a listed path falls inside a project's `.pi`, the whole `.pi` stays protected. Deeper directories such as `node_modules/pkg/.pi` stay writable so commands can install and remove dependencies.
+
+Seatbelt checks only the source and destination of a rename. A command can move a parent containing a deeper `.pi` into a protected position. Only the top-level `.pi` of a directory that already exists at startup and is named without glob characters resists that move. Another project's `.pi` can also link to a writable directory.
+
+Before trusting a checkout under a writable directory or a package inside a monorepo, check the `.pi` that Pi will load there. An earlier command may have put it there. With `defaultProjectTrust` set to `always`, Pi can load it without asking.
+
+### Excluded commands
+
+With the sandbox running, an excluded command runs outside it with your full permissions. Pi skips the dialog and auto review even if the model requests escalation. For example, a policy could include `"excludedCommands": ["demo preview"]` for a program that launches a browser.
+
+The match covers the whole call after Pi's configured `shellCommandPrefix`. The prefix still runs with the command in the shell Pi selected at startup. After quote removal, the first words must match the entry exactly. Every word, including additional arguments, must follow these rules.
+
+- Separate words with spaces. Plain text can contain ASCII letters, digits, and `-_./:=,@%+`. A word cannot start with an unquoted `=`.
+- Single- or double-quoted parts can also contain spaces and `~`. You can mix plain and quoted parts in one word, as in `--title="Page one"`.
+- A pipe, redirect, second command, comment, newline, variable, glob, backslash, or unquoted `~` prevents a match. The same rules apply to policy entries. An invalid entry or a value such as `null` for the list invalidates the policy.
+
+For this example, `demo preview --title="Page one"` matches. Neither `demo --verbose preview` nor `MODE=1 demo preview` starts with the required words. In `demo preview | tail`, the whole pipeline stays sandboxed by default. A model can still request approval for the whole pipeline.
+
+If the sandboxed `bash` tool returns a result and the command contains the entry's words joined by single spaces, Pi adds a line explaining why the exclusion did not apply.
+
+### Run one command outside the sandbox
+
+The model can request full permissions for one `bash` call with `unsandboxed: true` and a nonblank `justification`. It should request this after a necessary command is blocked, or on the first attempt for a known block such as launching Chromium on macOS. Check for partial changes before retrying.
+
+Every model `bash` call, even an [excluded command](#excluded-commands), must first pass all `tool_call` handlers. Agent Guard sees the command the model supplied. The sandbox extension then adds any `shellCommandPrefix` for execution and approval. The escalation request has no effect with `--no-sandbox`.
+
+While the sandbox runs, [auto review](#auto-review) decides whether to ask you. When the sandbox is unavailable, only your dialog approval can let the command run, even if the sandbox failed to restart during review.
+
+The dialog shows the command including its prefix, the working directory, the model's justification, and the reviewer's reason or a notice that the sandbox is unavailable. Newlines stay visible. If any field contains other control or formatting characters, Pi escapes them and doubles backslashes in every field. RPC clients receive a `confirm` request. Only a boolean `true` approves the command, for this call alone.
+
+### Auto review
+
+Auto review sees only `bash` calls the model asks to run outside the sandbox. A sandbox denial alone does not trigger review. If the sandbox allows access to a Git host, a push or merge can succeed without a review, a dialog, or an entry in the [decision log](#decision-log).
+
+Pi asks the session's current model in a separate request, using the session's provider and thinking level. The request bypasses other extensions' `before_provider_headers` and `before_provider_request` handlers, including any routing they perform.
+
+The [review policy](../lib/sandbox-review-policy.ts) asks the model to allow recoverable steps toward your task and flag leaks or actions outside your instructions. A task can authorize creating and pushing its branches and opening pull or merge requests. Landing a change on the default branch, by push or merge, needs your explicit authorization for that change or batch, as do irreversible effects and changes to protections for later commands.
+
+| Result                                               | What Pi does                                                                                                                                                                                                                                          |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allow`                                              | Runs the command silently, including in print and JSON modes.                                                                                                                                                                                         |
+| `review`                                             | Asks you in a dialog. In print and JSON modes there is no dialog. If the dialog is unavailable, fails, or goes unanswered for 60 seconds, Pi refuses the call and tells the agent to ask in the conversation. A reply you type can authorize a retry. |
+| Failure, unusable reply, or 60-second review timeout | Refuses the command without a dialog and tells the agent why. A late verdict cannot approve it.                                                                                                                                                       |
+
+Only a reviewer's `allow` can be reused. It covers the identical command, including the prefix, in the same working directory and running session. Editing files or changing the justification does not end reuse, so the same command can run changed code.
+
+New typed input ends reuse immediately, even while queued. A change to the branch's delivered inputs or declines, including delivery of queued input or a rewind, also ends reuse. A change during review blocks the call even if the verdict is `allow`. Ending the session cancels pending requests.
+
+#### What the reviewer sees
+
+Pi sends the working directory, the entire command, the justification, and the current branch's history of typed messages and declined commands in order. Only the typed messages can grant permission.
+
+- The extension records interactive input as session entries starting when the sandbox starts. It stops recording if startup fails. When you resume a session from a version with an optional judge, only messages typed while that judge was enabled have entries.
+- The transcript confirms delivery. A user message matches the newest waiting input with the same text. If none matches, Pi counts the input only if exactly one is waiting, as when a skill rewrites it. The input counts where it was typed, so a queued message typed before a refusal cannot lift it. Undelivered input, such as text handled by an extension or returned to the editor by a fork or rewind, does not count.
+- Input from RPC or an extension does not itself create a typed entry. CLI prompts, piped text, and file text added to the first prompt count as typed, even when another agent supplies them or pastes into the terminal. An SDK prompt counts unless the host specifies another source.
+- Earlier input handlers can change the text that gets recorded. This package loads `sandbox.ts` before `inline-skill-invocation.ts`.
+- After a `review` verdict, Pi records a negative answer as a decline. Dismissing the confirmation can return the same answer. A timeout, missing or failed dialog, or aborted request records no decline.
+
+The reviewer gets the latest 20 declines, the first message, and the newest messages that fit the remaining budget. The messages share 64,000 characters of JSON text, up to 16,000 each. Long messages, declined commands, and justifications lose their middle. If the command including its prefix exceeds 32,000 characters, Pi refuses the escalation without sending it to the model.
+
+#### Decision log
+
+Pi logs each approval request in `extensions/sandbox-review.jsonl` in the [agent directory](setup.md#sandbox-policy), protected from sandboxed writes. A log write failure goes to stderr without changing the decision. Calls refused for lack of justification or aborted before approval begins produce no entry. Join `sessionId` and `toolCallId` to the transcript for the command and justification.
+
+- `timestamp` marks the request start. `decision` records permission (`accept`, `reject`, or `cancelled`). Check the tool result for the command's exit status. `source` identifies who decided or what prevented approval.
+- A fresh review records `reviewDurationMs`, `policy`, `thinkingLevel`, any `shellCommandPrefix`, and the `provider` and `modelId` if a model is selected. A verdict adds `verdict` and `reason`. A failed review adds `error`. A reused allow points to the original tool call with `reusedFrom` and makes no model request.
+- Count dialog attempts by the presence of `dialogDurationMs`. Use only entries with `source: "user"` to measure response times.
+
+### RPC and SDK sessions
+
+Wait for each RPC session switch to return before sending another. Pi normally shuts down one session before starting its replacement. Overlapping switches can leave later sessions' commands blocked.
+
+Sandbox Runtime holds one policy per process. Even when an SDK host passes a different `agentDir` to `createAgentSession`, the extension reads and protects the process-wide agent directory. Run concurrent sandboxed sessions in separate processes.
+
+- While one session holds the sandbox, a second cannot start its own, even with the same resource loader or session file. Its calls follow the [startup failure rules](#startup-failure). Sessions sharing a session manager count as one.
+- Shutdown or disposal releases the sandbox, even during startup. Disposing during startup without a shutdown can block a start on another loader until cleanup finishes. If the host changes the session ID with `newSession()`, disposal alone can leave the sandbox held.
+- Sessions sharing a resource loader use the last shell settings read on that loader. The extension reads `--no-sandbox` at each start and remembers the result per session manager. Pi can send auto review entries to the session that started last on that loader.

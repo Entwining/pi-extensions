@@ -2,15 +2,9 @@
 
 ## Install
 
-Install the package from Git:
+After [installing the package from Git](../README.md#install), run `pi config` to disable any extensions you don't want. If you keep `agent-guard.ts`, check that Homebrew installed the executable at `/opt/homebrew/bin/agent-guard`. If you keep `sandbox.ts`, [create its policy](#sandbox-policy) before starting Pi.
 
-```sh
-pi install git:github.com/Entwining/pi-extensions
-```
-
-This loads every extension listed in the package. `agent-guard.ts` requires Apple Silicon macOS and Agent Guard [installed through Homebrew](https://github.com/Entwining/agent-guard/blob/main/docs/setup.md#install); without it, every guarded tool call is blocked. If you do not use Agent Guard, disable that extension with [`pi config`](https://pi.dev/docs/latest/packages#select-package-resources) or a package filter. `sandbox.ts` requires macOS and [a sandbox policy](usage.md#os-sandbox). Without them, print and JSON runs exit before the first prompt, and interactive and RPC sessions block shell commands, `write`, and `edit`.
-
-Pi's [package filters](https://pi.dev/docs/latest/packages#select-package-resources) select extensions in `~/.pi/agent/settings.json`. For example, this entry loads only inline skill invocation and the session footer:
+To select extensions in settings, replace just this package's entry in `~/.pi/agent/settings.json` with a [package filter](https://pi.dev/docs/latest/packages#select-package-resources). This example loads only inline skill invocation and the session footer.
 
 ```json
 {
@@ -23,7 +17,28 @@ Pi's [package filters](https://pi.dev/docs/latest/packages#select-package-resour
 }
 ```
 
-Keep your other package entries when editing settings. Run [`/reload`](https://pi.dev/docs/latest/slash-commands) after changing the selected extensions.
+In an open session, run [`/reload`](https://pi.dev/docs/latest/slash-commands) to apply the selection.
+
+## Sandbox policy
+
+Create `~/.pi/agent/extensions/sandbox.json`. If you set `PI_CODING_AGENT_DIR` or pass `--agent-dir`, Pi looks for `settings.json` and `extensions/sandbox.json` under that directory instead. The CLI flag takes precedence.
+
+The extension validates the file with the [Sandbox Runtime schema](https://github.com/anthropics/sandbox-runtime#configuration) pinned by this package. This minimal policy includes all five required lists.
+
+```json
+{
+  "network": { "allowedDomains": [], "deniedDomains": [] },
+  "filesystem": { "denyRead": [], "allowWrite": [], "denyWrite": [] }
+}
+```
+
+- The empty `allowedDomains` lets no domain through the proxy. Local connections have separate settings, including `network.allowLocalBinding` and `network.allowUnixSockets`.
+- The example adds no read restrictions. List sensitive paths in `denyRead` and exceptions in `filesystem.allowRead`. Use absolute paths or paths starting with `~`.
+- An empty `allowWrite` still leaves [the working directory and other session paths writable](usage.md#writable-and-protected-paths). Add paths for tools that need to write elsewhere. `denyWrite` takes precedence. The extension rejects `filesystem.disabled: true` because it would let commands rewrite the policy itself.
+
+Optional settings keep Sandbox Runtime's defaults except for the permissions and restrictions the extension adds. To let a program run outside Seatbelt without asking, add a top-level [`excludedCommands` list](usage.md#excluded-commands). Only exclude commands you trust with every argument the model could supply.
+
+Restart Pi after editing the file. The extension reads it on each sandbox start.
 
 ## Update
 
@@ -31,4 +46,4 @@ Keep your other package entries when editing settings. Run [`/reload`](https://p
 pi update git:github.com/Entwining/pi-extensions
 ```
 
-The unversioned source follows the repository's default branch. To select a release, append its Git tag to the source, such as `git:github.com/Entwining/pi-extensions@v0.0.1`; [Pi preserves configured tags and commits](https://pi.dev/docs/latest/packages#choose-a-source) during updates. Each version's changes are listed in [GitHub Releases](https://github.com/Entwining/pi-extensions/releases). The package is distributed only through Git, not npm.
+The unversioned source follows the repository's default branch. To stay on a release, append its tag to the configured source, for example `git:github.com/Entwining/pi-extensions@v0.0.1`. [Pi keeps configured tags and commits](https://pi.dev/docs/latest/packages#choose-a-source) when you update. [GitHub Releases](https://github.com/Entwining/pi-extensions/releases) lists the changes in each version.

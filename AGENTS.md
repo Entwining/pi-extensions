@@ -1,24 +1,41 @@
-# Repository instructions
+# Maintaining Pi extensions
 
-This repository distributes one Pi Git package. Each production file in `extensions/` is independently selectable; [`package.json`](package.json) lists its entry points explicitly so tests and fixtures are never loaded as extensions.
+This package adapts Pi to tools that own the decisions: [Agent Guard](https://github.com/Entwining/agent-guard) owns the guard rules and [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) owns the OS profile. Do not reimplement either here.
 
-## Runtime boundaries
+Run `bun run check` before handing off a change. [`docs/usage.md`](docs/usage.md) is the behavior contract users read; change it together with the behavior it describes.
 
-- Import Pi APIs only through public package roots. Pi supplies its host packages at runtime, so keep them as `"*"` peers and pin the versions exercised by CI in `devDependencies`.
-- [`agent-guard.ts`](extensions/agent-guard.ts) translates events and preserves failure-as-block behavior. Guard rules and the executable belong to [Agent Guard](https://github.com/Entwining/agent-guard); do not reproduce those rules here.
-- [`sandbox.ts`](extensions/sandbox.ts) adapts Pi's shell seams to [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime), which owns the OS profile; do not hand-write Seatbelt or bubblewrap rules here. Every path that cannot apply the policy blocks the call, except a `bash` call that the user approves in Pi's UI, or that auto review allows while the sandbox runs, to run outside the sandbox, and the static `write`/`edit` check may be stricter than the profile but never looser. A command that the policy's `excludedCommands` names leaves the sandbox only when it is the whole call with plain arguments; the matcher in [`sandbox-exclusion.ts`](lib/sandbox-exclusion.ts) accepts only words that bash and zsh do not expand, so widen it only with characters that neither shell treats specially. CI runs no real sandbox, so a change to the wrapper or a Sandbox Runtime update needs a check against the real sandbox on macOS.
-- While the sandbox runs, review an escalation before asking the user. Only a reviewer allow can run it silently. Reuse that allow only within the same running session and working directory for the identical command including its prefix, until the next typed input or a change to the branch's review history. Never reuse a dialog approval. A failed or timed-out review refuses the command. A `review` verdict requires a user decision. Without a UI or after 60 seconds without an answer, refuse and tell the agent to ask in the conversation. Record a decline only when the user refuses. Auto review takes user messages only from typed input recorded as session entries, never from the transcript. Its policy in [`sandbox-review-policy.ts`](lib/sandbox-review-policy.ts) is adapted from preallow's: check a change to it against real escalation requests kept outside this repository.
-- The footer reuses Pi's `FooterComponent` through a partial session adapter because the extension context does not expose an `AgentSession`. Changes to that adapter need a real component render check; a type assertion does not verify its runtime contract.
-- The reasoning workaround is limited to DeepSeek models and their provider payload. Preserve the stored transcript and code when changing replayed reasoning.
+## Extensions and tests
 
-## Validation and delivery
+Keep each extension usable on its own. Add its entry point to [`pi.extensions`](package.json) and its expected hooks to the [loading test](tests/fixtures/resource-loader.ts).
 
-Run `bun run check` before delivery. Keep tests beside their extension when they exercise its behavior; package discovery and cross-extension checks belong in `tests/`.
+Import Pi APIs only through public package roots. Declare host-provided packages as `"*"` peers and pin the versions CI exercises in `devDependencies`.
 
-Use synthetic inputs. Loading tests must isolate the process home, agent directory, and project before importing Pi, because resource discovery also searches the home directory. Do not use live model credentials, transcripts, or user configuration in tests.
+Derive narrower views from exported SDK types. Keep partial SDK adapters at the call site. Explain each production cast locally and verify its runtime contract in code or a test. Use non-null assertions only when the source guarantees a value.
 
-TypeScript checks production code and TypeScript tests. Derive narrower views from SDK-exported types with utilities such as `Pick` and `Parameters` instead of restating their method signatures. Keep partial test doubles and the footer's session adapter at their test or API boundary instead of adding replacement SDK declarations. A production assertion needs a local explanation of the SDK mismatch and a check of the runtime contract; a generic helper must not hide it. A non-null assertion needs a source invariant, such as a required regex capture, rather than an assumed external value.
+Use only synthetic inputs in tests, including credentials, transcripts and settings, and keep test writes under the fixture root. In [loading tests](tests/resource-loader.test.ts), isolate `HOME`, `PI_CODING_AGENT_DIR` and the project before importing Pi, because resource discovery also reads `~/.agents/skills`.
 
-The [Check workflow](.github/workflows/check.yml) checks pull requests and releases successful main-branch changes with semantic-release. Keep release credentials confined to the release step, and keep publishing in the same workflow: tags created with `GITHUB_TOKEN` do not trigger another workflow. Versions come from Git tags, not a second version file or a generated commit. Releases stay on `0.0.x`, including features and breaking changes, until the maintainer explicitly chooses `1.0.0`.
+## Sandbox
 
-The [Renovate configuration](.github/renovate.json) maintains the lockfile and puts updates in one routine group that merges once pull-request checks pass. Give a dependency its own group, across update types, when it must move with other packages or its updates can need code changes or a separate revert. A dependency whose major updates no pull-request check exercises needs a rule that requires review. Keep Renovate's npm release age at least as long as the workflow's `--min-release-age` for every package outside its `--min-release-age-exclude` pattern, and keep that pattern equal to the exemption in Pi's `npmCommand`.
+Pi runs `write` and `edit` outside Seatbelt, so their static check must reject every write the profile denies.
+
+Apply `excludedCommands` only while the sandbox runs and only when the [whole call](docs/usage.md#excluded-commands) matches an entry with plain arguments. When the sandbox cannot enforce its policy, block every call it covers except a `bash` call the user approves. When it fails to start, Pi's CLI exits nonzero before the first model turn in print and JSON modes.
+
+CI mocks the sandbox. After a change to the wrapper or any Sandbox Runtime update, check an allowed and a blocked operation on the affected path under the real sandbox on macOS.
+
+## Auto review
+
+Auto review exists so that the user is asked only about effects that need their own authorization, while ordinary task steps run without them.
+
+While the sandbox runs, review escalations even without a UI. Run silently only on `allow`. Refuse on reviewer failure or timeout. A `review` verdict requires a user decision; if no dialog is available or the user does not answer in time, refuse and tell the agent to ask in the conversation. Reuse only reviewer allows, within the scope [`docs/usage.md`](docs/usage.md#auto-review) states.
+
+Take the user's authorization only from typed input recorded as session entries; the transcript only confirms delivery. `sandbox.ts` records that input as Pi hands it on, so load it before any extension that rewrites input.
+
+Auto review sees only escalations: a command the sandbox allows, such as a push or merge over an allowed network host, runs without it, so do not rely on it to enforce rules for such actions. Its [policy](lib/sandbox-review-policy.ts) is adapted from preallow's, which reviews only what Claude Code's auto-mode classifier did not allow, so judge it by verdicts, not wording. Before changing it, compare the old and proposed verdicts on the same real escalation requests kept outside this repository with what Claude Code's classifier and preallow together would decide, and count wrong `allow` verdicts and needless `review` verdicts separately.
+
+## Dependencies and releases
+
+Give packages that must move together, or whose updates may need code changes or a separate revert, their own [Renovate group](.github/renovate.json) across update types. Disable automerge for major updates that no pull-request check exercises.
+
+The workflow also resolves the package with npm, separately from Bun's lockfile. Keep its `--min-release-age-exclude` pattern equal to the exemption in Pi's configured `npmCommand`, and keep Renovate's minimum release age at least as long as `--min-release-age` for every package outside that pattern.
+
+Run the [Check workflow](.github/workflows/check.yml) on both `pull_request` and `merge_group`. Keep release credentials in the release step and publish in the same workflow, because a tag pushed with `GITHUB_TOKEN` does not start another workflow. Take versions only from Git tags, and stay on `0.0.x` until the maintainer explicitly chooses `1.0.0`.
