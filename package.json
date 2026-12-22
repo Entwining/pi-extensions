@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sandbox-runtime": "0.0.83"
+    "@anthropic-ai/sandbox-runtime": "0.0.84"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.10.0",
