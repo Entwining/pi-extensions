@@ -76,7 +76,7 @@ test.each([
     await handler({ type: 'tool_call', toolCallId: 'fixture', toolName, input }, context),
   ).toBeUndefined();
   expect(spawn).toHaveBeenCalledWith(
-    '/opt/homebrew/bin/agent-guard',
+    '/opt/homebrew/opt/agent-guard/bin/agent-guard',
     ['--runtime', 'pi'],
     expect.objectContaining({
       input: JSON.stringify({ ...expected, cwd: context.cwd }),
