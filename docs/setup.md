@@ -2,7 +2,7 @@
 
 ## Install
 
-After [installing the package from Git](../README.md#install), run `pi config` to disable any extensions you don't want. If you keep `agent-guard.ts`, check that Homebrew installed the executable at `/opt/homebrew/bin/agent-guard`. If you keep `sandbox.ts`, [create its policy](#sandbox-policy) before starting Pi.
+After [installing the package from Git](../README.md#install), run `pi config` to disable any extensions you don't want. If you keep `agent-guard.ts`, check that Homebrew installed the executable at `/opt/homebrew/opt/agent-guard/bin/agent-guard`. If you keep `sandbox.ts`, [create its policy](#sandbox-policy) before starting Pi.
 
 To select extensions in settings, replace just this package's entry in `~/.pi/agent/settings.json` with a [package filter](https://pi.dev/docs/latest/packages#select-package-resources). This example loads only inline skill invocation and the session footer.
 

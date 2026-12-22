@@ -22,7 +22,7 @@ function guardEvent(toolName: string, input: Record<string, unknown>) {
   }
 }
 
-export const guard = '/opt/homebrew/bin/agent-guard';
+export const guard = '/opt/homebrew/opt/agent-guard/bin/agent-guard';
 
 export default function agentGuard(pi: ExtensionAPI) {
   pi.on('tool_call', (event, ctx) => {
