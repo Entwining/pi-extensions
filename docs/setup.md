@@ -32,7 +32,7 @@ The extension validates the file with the [Sandbox Runtime schema](https://githu
 }
 ```
 
-- The example allows no domains through the proxy. You can grant access with `network.allowedDomains`, `network.allowRead`, or `network.allowWrite`. Local connections have separate settings, including `network.allowLocalBinding` and `network.allowUnixSockets`.
+- The example blocks all domains through the proxy. To allow a domain, add it to `network.allowedDomains`. [Sandbox Runtime's network settings](https://github.com/anthropics/sandbox-runtime/tree/v0.0.84#network-configuration) cover request filtering and local connections, including `network.allowLocalBinding` and `network.allowUnixSockets`.
 - The example adds no read restrictions. List sensitive paths in `denyRead` and exceptions in `filesystem.allowRead`. Use absolute paths or paths starting with `~`.
 - An empty `allowWrite` still leaves [the working directory and other session paths writable](usage.md#writable-and-protected-paths). Add paths for tools that need to write elsewhere. `denyWrite` takes precedence. The extension rejects `filesystem.disabled: true` because it would let commands rewrite the policy itself.
 
