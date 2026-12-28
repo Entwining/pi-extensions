@@ -32,9 +32,11 @@ The extension validates the file with the [Sandbox Runtime schema](https://githu
 }
 ```
 
-- The empty `allowedDomains` lets no domain through the proxy. Local connections have separate settings, including `network.allowLocalBinding` and `network.allowUnixSockets`.
+- The example allows no domains through the proxy. You can grant access with `network.allowedDomains`, `network.allowRead`, or `network.allowWrite`. Local connections have separate settings, including `network.allowLocalBinding` and `network.allowUnixSockets`.
 - The example adds no read restrictions. List sensitive paths in `denyRead` and exceptions in `filesystem.allowRead`. Use absolute paths or paths starting with `~`.
 - An empty `allowWrite` still leaves [the working directory and other session paths writable](usage.md#writable-and-protected-paths). Add paths for tools that need to write elsewhere. `denyWrite` takes precedence. The extension rejects `filesystem.disabled: true` because it would let commands rewrite the policy itself.
+
+Leave `default` and `filesystem.default` unset or set them to `"deny"`. The extension rejects `"allow"` for either setting to keep [write restrictions](usage.md#writable-and-protected-paths) in effect.
 
 Optional settings keep Sandbox Runtime's defaults except for the permissions and restrictions the extension adds. To let a program run outside Seatbelt without asking, add a top-level [`excludedCommands` list](usage.md#excluded-commands). Only exclude commands you trust with every argument the model could supply.
 

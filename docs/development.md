@@ -2,7 +2,7 @@
 
 ## Run the checks
 
-Use the Bun version in [`package.json`](../package.json), with Node.js and Git on your `PATH`.
+Use the Bun version in [`package.json`](../package.json), with Node.js 26.13.0 or newer and Git on your `PATH`. The release test runs semantic-release under Node.js.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

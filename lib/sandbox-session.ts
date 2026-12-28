@@ -29,9 +29,8 @@ const outerShell = createLocalBashOperations({ shellPath: '/bin/sh' });
 export async function runInSandbox(sandbox: Sandbox, ...[command, cwd, options]: ExecArgs) {
   // sandbox-runtime sets TMPDIR to its shared /tmp/claude in front of the
   // inner shell, so the session's private directory is exported inside it.
-  // Node's fetch reads the proxy variables, through which Sandbox Runtime
-  // allows network access, only with NODE_USE_ENV_PROXY set, and Sandbox
-  // Runtime sets that only on Windows.
+  // Node's fetch needs NODE_USE_ENV_PROXY to use the proxy. Sandbox Runtime
+  // does not set it for the macOS profile that restricts writes.
   const inner = `export TMPDIR=${quote(sandbox.tmp)} NODE_USE_ENV_PROXY=1\n${command}`;
   const wrapped = await sandbox.manager.wrapWithSandbox(
     inner,

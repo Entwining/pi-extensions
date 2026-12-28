@@ -152,6 +152,22 @@ test.each([
     },
     message: 'sets filesystem.disabled',
   },
+  {
+    problem: 'a policy that allows writes by default',
+    setup: () => {
+      const network = { ...config.network, default: 'deny' };
+      writeFileSync(configPath, JSON.stringify({ ...config, default: 'allow', network }));
+    },
+    message: 'requires writes to be denied by default',
+  },
+  {
+    problem: 'a filesystem that allows writes by default',
+    setup: () => {
+      const filesystem = { ...config.filesystem, default: 'allow' };
+      writeFileSync(configPath, JSON.stringify({ ...config, filesystem }));
+    },
+    message: 'requires writes to be denied by default',
+  },
 ])('fails closed on $problem', async ({ setup, message }) => {
   setup();
   const session = start();
