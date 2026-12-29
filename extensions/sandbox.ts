@@ -16,7 +16,7 @@ import {
   escalationGuideline,
   escalationParameters,
 } from '../lib/sandbox-escalation';
-import { isExcluded, noteExclusion } from '../lib/sandbox-exclusion';
+import { isExcluded, noteExclusion, registerExclusionRule } from '../lib/sandbox-exclusion';
 import { removeTree } from '../lib/sandbox-paths';
 import { quote, runBash, runInSandbox, startSandbox, type Sandbox } from '../lib/sandbox-session';
 import { startupFailure } from '../lib/sandbox-startup';
@@ -144,10 +144,9 @@ export default function sandbox(pi: ExtensionAPI) {
     // bash, so this definition stays active there.
     defaultActive: false,
   });
-  pi.on('user_bash', (_event, ctx) =>
-    unsandboxed.has(ctx.sessionManager)
-      ? undefined
-      : { operations: operationsFor(ctx.sessionManager) },
+  registerExclusionRule(pi, (owner) => (active?.owner === owner ? active.excluded : undefined));
+  pi.on('user_bash', (_event, { sessionManager: owner }) =>
+    unsandboxed.has(owner) ? undefined : { operations: operationsFor(owner) },
   );
 
   pi.on('tool_call', (event, ctx) => {

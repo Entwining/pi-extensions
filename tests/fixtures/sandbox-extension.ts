@@ -179,6 +179,8 @@ export function start(
         entries.push({ type: 'message', message: { role: 'user', content: text } });
       },
       started: Promise.resolve(call('session_start', { type: 'session_start' })),
+      beforeAgentStart: (toolGuidelines: Record<string, string[]>) =>
+        call('before_agent_start', { systemPromptOptions: { toolGuidelines } }),
       restart: async () => call('session_start', { type: 'session_start' }),
       stop: async () => call('session_shutdown', { type: 'session_shutdown' }),
       dispose: () => {
