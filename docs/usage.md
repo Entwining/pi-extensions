@@ -97,6 +97,8 @@ The match covers the whole call after Pi's configured `shellCommandPrefix`. The 
 
 For this example, `demo preview --title="Page one"` matches. Neither `demo --verbose preview` nor `MODE=1 demo preview` starts with the required words. In `demo preview | tail`, the whole pipeline stays sandboxed by default. A model can still request approval for the whole pipeline.
 
+When the running sandbox has exclusions, Pi's default `bash` guidelines explain the rule before the first call. Pi lists whole entries that fit within 256 characters. This limit affects only the prompt. A custom prompt or codemode's `only` mode can omit the guidelines.
+
 If the sandboxed `bash` tool returns a result and the command starts with an entry's words, at its beginning or after `;`, `&`, `|`, or a newline, Pi adds a line explaining why the exclusion did not apply. A mention elsewhere, such as in an argument, a comment, or a path, adds no line.
 
 ### Run one command outside the sandbox

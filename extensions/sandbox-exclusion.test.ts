@@ -25,6 +25,52 @@ const writeReport = () =>
 const exclude = (...excludedCommands: unknown[]) =>
   writeFileSync(configPath, JSON.stringify({ ...config, excludedCommands }));
 
+test('explains exclusions only for the running sandbox before the first bash call', async () => {
+  exclude('demo preview', 'lookup "two words"');
+  const flags = { 'no-sandbox': false };
+  const session = start(flags);
+  const guidelines = async (current = session) => {
+    const bash = ['Existing rule.'];
+    await current.beforeAgentStart({ bash });
+    return bash;
+  };
+  await session.started;
+  const rules = await guidelines();
+  expect(rules).toEqual([
+    'Existing rule.',
+    expect.stringContaining('`demo preview`, `lookup "two words"`'),
+  ]);
+  expect(rules[1]).toMatch(/whole bash call with plain arguments.*pipeline.*exit status 0/);
+  expect(rules[1]).toContain('even quoted, such as `|`, `\\`, `*`');
+  const other = session.another();
+  await other.started;
+  expect(await guidelines(other)).toEqual(['Existing rule.']);
+  await other.stop();
+
+  exclude();
+  await session.restart();
+  expect(await guidelines()).toEqual(['Existing rule.']);
+  exclude('lookup');
+  flags['no-sandbox'] = true;
+  await session.restart();
+  expect(await guidelines()).toEqual(['Existing rule.']);
+  await session.stop();
+});
+
+test('bounds the exclusion list without cutting a command short', async () => {
+  const commands = Array.from({ length: 100 }, (_, i) => `demo task-${i}`);
+  exclude('demo preview', 'long'.repeat(500), 'lookup', ...commands);
+  const session = start();
+  await session.started;
+  const rules: Record<string, string[]> = {};
+  await session.beforeAgentStart(rules);
+  const rule = rules.bash?.[0];
+  expect(rule).toContain('`demo preview`, `lookup`');
+  expect(rule).not.toContain('long');
+  expect(rule?.length).toBeLessThan(800);
+  await session.stop();
+});
+
 test('runs an excluded command outside the sandbox without asking, and only alone', async () => {
   writeReport();
   exclude(report);
