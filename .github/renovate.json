@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:best-practices", "schedule:daily"],
+  "extends": ["config:best-practices", "group:all", "schedule:daily"],
   "timezone": "Asia/Singapore",
   "description": [
     "platformAutomerge stays false so Renovate waits for all PR checks, including those GitHub doesn't require.",
@@ -13,9 +13,7 @@
   "lockFileMaintenance": { "automerge": true },
   "packageRules": [
     {
-      "description": "Renovate puts major updates on a separate branch, so a failing major does not hold back minor and patch updates.",
       "matchUpdateTypes": ["major", "minor", "patch", "pin", "pinDigest", "digest"],
-      "groupName": "Routine dependencies",
       "automerge": true
     },
     {
@@ -25,45 +23,12 @@
         "@earendil-works/pi-coding-agent",
         "@earendil-works/pi-tui"
       ],
-      "groupName": "Pi",
       "minimumReleaseAge": "1 day"
-    },
-    {
-      "description": "Pi maps the typebox import to its own copy, so the pinned version moves with Pi. It keeps the default release age because the workflow's npm check does not exempt it.",
-      "matchPackageNames": ["typebox"],
-      "groupName": "Pi"
     },
     {
       "description": "Sandbox Runtime enforces the OS sandbox, and no PR check runs a real sandbox, so every update waits for review and a check on macOS.",
       "matchPackageNames": ["@anthropic-ai/sandbox-runtime"],
-      "groupName": "Sandbox Runtime",
       "automerge": false
-    },
-    {
-      "description": "CI tests with the Bun version in packageManager, and @types/bun follows Bun's version numbers.",
-      "matchPackageNames": ["bun", "@types/bun"],
-      "groupName": "Bun"
-    },
-    {
-      "description": "oxlint and oxfmt ship together from the Oxc repository, and oxfmt minor releases can change formatting.",
-      "matchPackageNames": ["oxlint", "oxfmt"],
-      "groupName": "Oxc"
-    },
-    {
-      "description": "TypeScript minor releases can add type errors.",
-      "matchPackageNames": ["typescript"],
-      "groupName": "TypeScript"
-    },
-    {
-      "description": "semantic-release ships coordinated majors with its plugins, and each plugin major supports only certain conventional-changelog preset majors.",
-      "matchPackageNames": [
-        "semantic-release",
-        "@semantic-release/commit-analyzer",
-        "@semantic-release/release-notes-generator",
-        "@semantic-release/github",
-        "conventional-changelog-conventionalcommits"
-      ],
-      "groupName": "semantic-release"
     },
     {
       "description": "The release test runs commit analysis and release notes in a dry run, but no PR check runs the publishing path of the semantic-release core or GitHub plugin.",
