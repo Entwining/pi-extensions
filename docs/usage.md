@@ -60,6 +60,8 @@ With the extension loaded, only the startup flag `--no-sandbox` switches off Sea
 
 Sandboxed commands run in the shell Pi selects, with its startup files. The outer wrapper uses `/bin/sh` and `/usr/bin/env` so it reads no shell startup files and never looks up `env` on `PATH` before Seatbelt applies. Commands get `NODE_USE_ENV_PROXY=1` so Node's `fetch` can use the sandbox proxy.
 
+Pi rejects [policies](setup.md#sandbox-policy) that set `default` or `filesystem.default` to `"allow"`. Sandbox Runtime can otherwise allow writes outside the listed paths and omit its built-in protections for Git and shell files.
+
 In addition to `filesystem.allowWrite`, the following paths are writable unless a deny applies.
 
 - The session's working directory, after following symbolic links.

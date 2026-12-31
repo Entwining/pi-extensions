@@ -19,6 +19,11 @@ export async function readPolicy(configPath: string) {
       `${configPath} sets filesystem.disabled, which would let commands rewrite the policy itself.`,
     );
   }
+  if (parsed.data.default === 'allow' || parsed.data.filesystem.default === 'allow') {
+    throw new Error(
+      `Pi requires writes to be denied by default. Set default and filesystem.default to "deny" in ${configPath} or omit them.`,
+    );
+  }
   // This package's own setting, which Sandbox Runtime's schema drops.
   const entries: unknown = json.excludedCommands === undefined ? [] : json.excludedCommands;
   const excluded = Array.isArray(entries)

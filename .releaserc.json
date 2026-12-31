@@ -14,7 +14,7 @@
     ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
     [
       "@semantic-release/github",
-      { "successComment": false, "failComment": false, "releasedLabels": false }
+      { "successCommentCondition": false, "failCommentCondition": false, "releasedLabels": false }
     ]
   ]
 }

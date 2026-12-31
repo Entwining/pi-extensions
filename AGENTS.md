@@ -34,7 +34,7 @@ Auto review sees only escalations: a command the sandbox allows, such as a push 
 
 ## Dependencies and releases
 
-Give packages that must move together, or whose updates may need code changes or a separate revert, their own [Renovate group](.github/renovate.json) across update types. Disable automerge for major updates that no pull-request check exercises.
+Keep [Renovate](.github/renovate.json) updates in one pull request. Disable automerge for major updates that no pull-request check exercises.
 
 The workflow also resolves the package with npm, separately from Bun's lockfile. Keep its `--min-release-age-exclude` pattern equal to the exemption in Pi's configured `npmCommand`, and keep Renovate's minimum release age at least as long as `--min-release-age` for every package outside that pattern.
 
